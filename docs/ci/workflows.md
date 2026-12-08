@@ -15,8 +15,14 @@ All paths are `.github/workflows/<name>.yml` in this repo. Call them with
 | `ci-docs.yml` | Static docs: install, build, upload artifact |
 
 Every profile accepts `paths` (newline-separated paths-filter globs),
-`working-directory`, `timeout-minutes`, and per-job command overrides. An
-empty command skips that job.
+`working-directory`, `runner`, `timeout-minutes`, and per-job command overrides.
+An empty command skips that job.
+
+`runner` is the label (or runner-group name) every job runs on, default
+`ubuntu-latest`. Repos with a self-hosted runner pass its label, e.g.
+`runner: self-hosted`. There is no automatic fallback: a job queued for a
+label no runner carries waits indefinitely, so leave the default when the
+runner is not always available.
 
 ## Security
 

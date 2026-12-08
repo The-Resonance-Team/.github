@@ -5,6 +5,10 @@ name: release-npm
 on:
   workflow_call:
     inputs:
+      runner:
+        description: Runner label for every job (e.g. self-hosted or a custom label). Defaults to a hosted runner; there is no automatic fallback if the label matches no runner.
+        type: string
+        default: ubuntu-latest
       working-directory:
         type: string
         default: "."
@@ -33,7 +37,7 @@ permissions:
 jobs:
   release:
     name: release
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
     steps:
       - name: Checkout repository

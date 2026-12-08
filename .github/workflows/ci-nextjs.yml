@@ -4,6 +4,10 @@ name: ci-nextjs
 on:
   workflow_call:
     inputs:
+      runner:
+        description: Runner label for every job (e.g. self-hosted or a custom label). Defaults to a hosted runner; there is no automatic fallback if the label matches no runner.
+        type: string
+        default: ubuntu-latest
       working-directory:
         description: Directory containing the package manifest
         type: string
@@ -43,6 +47,7 @@ jobs:
   ci:
     uses: ./.github/workflows/_ci-node.yml
     with:
+      runner: ${{ inputs.runner }}
       package-manager: pnpm
       working-directory: ${{ inputs.working-directory }}
       node-version: ${{ inputs.node-version }}

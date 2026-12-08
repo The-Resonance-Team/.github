@@ -5,6 +5,10 @@ name: deploy-workers
 on:
   workflow_call:
     inputs:
+      runner:
+        description: Runner label for every job (e.g. self-hosted or a custom label). Defaults to a hosted runner; there is no automatic fallback if the label matches no runner.
+        type: string
+        default: ubuntu-latest
       environment:
         description: GitHub environment that gates the deploy
         type: string
@@ -32,7 +36,7 @@ permissions:
 jobs:
   deploy:
     name: deploy
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 20
     environment: ${{ inputs.environment }}
     steps:

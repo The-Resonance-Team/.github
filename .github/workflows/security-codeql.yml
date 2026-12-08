@@ -4,6 +4,10 @@ name: security-codeql
 on:
   workflow_call:
     inputs:
+      runner:
+        description: Runner label for every job (e.g. self-hosted or a custom label). Defaults to a hosted runner; there is no automatic fallback if the label matches no runner.
+        type: string
+        default: ubuntu-latest
       languages:
         description: JSON array of CodeQL languages, e.g. '["javascript-typescript"]'
         type: string
@@ -19,7 +23,7 @@ jobs:
   analyze:
     name: analyze (${{ matrix.language }})
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
     strategy:
       fail-fast: false

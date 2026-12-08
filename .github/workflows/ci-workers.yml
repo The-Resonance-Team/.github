@@ -4,6 +4,10 @@ name: ci-workers
 on:
   workflow_call:
     inputs:
+      runner:
+        description: Runner label for every job (e.g. self-hosted or a custom label). Defaults to a hosted runner; there is no automatic fallback if the label matches no runner.
+        type: string
+        default: ubuntu-latest
       working-directory:
         type: string
         default: "."
@@ -31,6 +35,7 @@ jobs:
   ci:
     uses: ./.github/workflows/_ci-node.yml
     with:
+      runner: ${{ inputs.runner }}
       package-manager: bun
       working-directory: ${{ inputs.working-directory }}
       lint-command: ${{ inputs.lint-command }}
@@ -43,7 +48,7 @@ jobs:
     name: wrangler dry-run
     needs: ci
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1

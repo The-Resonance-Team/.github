@@ -4,6 +4,10 @@ name: ci-flutter
 on:
   workflow_call:
     inputs:
+      runner:
+        description: Runner label for every job (e.g. self-hosted or a custom label). Defaults to a hosted runner; there is no automatic fallback if the label matches no runner.
+        type: string
+        default: ubuntu-latest
       working-directory:
         type: string
         default: "."
@@ -42,7 +46,7 @@ jobs:
   changes:
     name: changes
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     outputs:
       app: ${{ steps.filter.outputs.app }}
@@ -66,7 +70,7 @@ jobs:
     name: analyze
     needs: changes
     if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && inputs.lint-command != '' && (inputs.paths == '' || needs.changes.outputs.app == 'true') }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -87,7 +91,7 @@ jobs:
     name: test
     needs: changes
     if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && inputs.test-command != '' && (inputs.paths == '' || needs.changes.outputs.app == 'true') }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -108,7 +112,7 @@ jobs:
     name: build
     needs: changes
     if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && inputs.build-command != '' && (inputs.paths == '' || needs.changes.outputs.app == 'true') }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -129,7 +133,7 @@ jobs:
     name: verify
     if: always()
     needs: [changes, analyze, test, build]
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     steps:
       - name: Assert no check failed

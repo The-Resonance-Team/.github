@@ -5,6 +5,10 @@ name: pr-hygiene
 on:
   workflow_call:
     inputs:
+      runner:
+        description: Runner label for every job (e.g. self-hosted or a custom label). Defaults to a hosted runner; there is no automatic fallback if the label matches no runner.
+        type: string
+        default: ubuntu-latest
       stale-days: 
         description: Days before an issue or PR is marked stale
         type: number
@@ -21,7 +25,7 @@ jobs:
   title:
     name: title
     if: ${{ github.event_name == 'pull_request_target' || github.event_name == 'pull_request' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     steps:
       - name: Check conventional commit title
@@ -40,7 +44,7 @@ jobs:
   label:
     name: label
     if: ${{ github.event_name == 'pull_request_target' || github.event_name == 'pull_request' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -71,7 +75,7 @@ jobs:
   stale:
     name: stale
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     permissions:
       contents: read
