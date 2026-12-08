@@ -33,7 +33,7 @@ jobs:
         with:
           script: |
             const title = context.payload.pull_request.title;
-            const re = /^(feat|fix|chore|docs|refactor|test|perf|ci|build|revert)(([a-z0-9 ._-]+))?!?: .+/i;
+            const re = /^(feat|fix|chore|docs|refactor|test|perf|ci|build|revert)(\([a-z0-9 ._-]+\))?!?: .+/i;
             if (!re.test(title)) {
               core.setFailed(
                 'PR title must be a conventional commit, e.g. "feat(web): add login" or "fix: race in queue". ' +
