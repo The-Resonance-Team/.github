@@ -36,7 +36,7 @@ checkouts, 329 workflow files (Dec 2026).
 | VibeHost | priv | adv | ci-bun | +secret scan (has SF) | pilot; existing deploy kept |
 | ragflow-dashboard | priv | std | ci-nextjs | +secret scan | pilot; Next.js + Docker |
 | vietnam-knowledge-commons | pub | bare | ci-python | +codeql, +dep-review, +scorecard | pilot; no permissions/timeouts today |
-| tallylane | priv | std | ci-bun (Swift tooling only) | +secret scan | pilot; iOS signing stays bespoke |
+| tallylane | priv | std | add-on only | +secret scan | pilot; iOS signing stays bespoke |
 | UniversityHealthService | pub | bare | (Java - bespoke for now) | +secret scan, +dep-review | pilot; no permissions/timeouts today |
 | BenhVienPhuThoProMax | priv | std | ci-nextjs | +secret scan | |
 | BenhVienPhuTho-Skills | pub | bare | ci-python? (scripts) | +dep-review, +scorecard | |

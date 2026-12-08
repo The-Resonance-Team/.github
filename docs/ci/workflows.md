@@ -77,6 +77,8 @@ on:
     - cron: '17 3 * * *'
 permissions:
   contents: read
+  pull-requests: write
+  issues: write
 jobs:
   hygiene:
     uses: The-Resonance-Team/.github/.github/workflows/pr-hygiene.yml@v1
@@ -97,16 +99,36 @@ on:
     - cron: '23 4 * * 1'
 jobs:
   codeql:
+    permissions:
+      contents: read
+      security-events: write
+      packages: read
+      actions: read
     uses: The-Resonance-Team/.github/.github/workflows/security-codeql.yml@v1
   secrets:
+    permissions:
+      contents: read
     uses: The-Resonance-Team/.github/.github/workflows/security-secret-scan.yml@v1
   deps:
     if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: write
     uses: The-Resonance-Team/.github/.github/workflows/security-dependency-review.yml@v1
   scorecard:
     if: github.event_name == 'schedule' && !github.event.repository.private
+    permissions:
+      contents: read
+      security-events: write
+      id-token: write
+      actions: read
     uses: The-Resonance-Team/.github/.github/workflows/security-scorecard.yml@v1
 ```
+
+**Caller permissions cap the called workflow.** A shared workflow can only use
+permissions the caller granted (directly or through the repo default), so grant
+at least the per-job minimum shown above, `contents: write` + `id-token: write`
+for releases, and `pull-requests: write` + `issues: write` for PR automation.
 
 ### Release
 
@@ -115,6 +137,9 @@ name: Release
 on:
   push:
     tags: ['v*']
+permissions:
+  contents: write
+  id-token: write
 jobs:
   release:
     uses: The-Resonance-Team/.github/.github/workflows/release-npm.yml@v1
