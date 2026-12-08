@@ -6,7 +6,7 @@ commands; override inputs only where the repo differs.
 | Profile | Workflow | Defaults |
 |---|---|---|
 | Bun/TS library or app | `ci-bun.yml` | `bun run lint`, `bun run typecheck`, `bun run test`; build/e2e off |
-| Next.js app | `ci-nextjs.yml` | pnpm by default (`package-manager: bun` for bun repos); lint/typecheck/test/build follow the manager; e2e off |
+| Next.js app | `ci-nextjs.yml` | bun by default (`package-manager: pnpm` for unmigrated repos); lint/typecheck/test/build follow the manager; e2e off |
 | Cloudflare Worker | `ci-workers.yml` | Bun checks + `wrangler deploy --dry-run` |
 | Python service | `ci-python.yml` | `uv sync --frozen`, `uv run ruff check .`, `uv run pytest`; typecheck off |
 | Flutter app | `ci-flutter.yml` | stable channel, `flutter pub get/analyze/test`; build off |

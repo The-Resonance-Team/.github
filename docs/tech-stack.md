@@ -22,7 +22,7 @@ these choices unless an ADR overrides them.
 - **State:** React Query (TanStack) for server state; Zustand for
   client-only state.
 - **Build:** `next build` → Docker image (standalone output mode).
-- **Package manager:** pnpm.
+- **Package manager:** bun (pnpm only in repos not yet migrated - see ADR 0009).
 
 ### Mobile details (Flutter)
 

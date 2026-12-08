@@ -31,6 +31,9 @@ checkouts, 329 workflow files (Dec 2026).
 4. **Phase 3 - personal repos**: xirothedev repos with active work.
 5. **Phase 4 - forks**: reference only; add-on workflows with distinct names
    where needed, never edits to upstream-owned files.
+6. **Phase 5 - pnpm to bun**: migrate remaining pnpm repos to bun
+   (ADR 0009): packageManager field, lockfile, workspace config, CI install
+   steps, Dockerfile, one green CI run per repo.
 
 ## Matrix
 
