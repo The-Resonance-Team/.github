@@ -30,7 +30,7 @@ runner is not always available.
 |---|---|---|
 | `security-codeql.yml` | push main, PR, weekly schedule | `languages` input is a JSON array |
 | `security-secret-scan.yml` | push, PR | TruffleHog, verified secrets only |
-| `security-dependency-review.yml` | pull_request | Public repos or GHAS |
+| `security-dependency-review.yml` | pull_request | Public repos or GHAS; needs a manifest the dependency graph understands (npm, maven, ...). uv-only Python repos get 403 Forbidden - skip it there |
 | `security-scorecard.yml` | weekly schedule, branch_protection_rule | Public repos only |
 
 ## Automation
@@ -86,6 +86,9 @@ jobs:
 
 `pull_request_target` is safe here because the workflow never checks out PR
 code: it reads the event payload and calls the API only.
+
+Both `pull_request_target` and `schedule` run the workflow as it exists on
+the **default branch**, so this file only starts working after it merges.
 
 ### Security
 
