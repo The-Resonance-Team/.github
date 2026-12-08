@@ -1,0 +1,62 @@
+# deploy-workers - deploy a Cloudflare Worker behind a protected environment.
+# Caller triggers on push main (or manually) and passes the Cloudflare secrets.
+name: deploy-workers
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label for every job (e.g. self-hosted or a custom label). Defaults to a hosted runner; there is no automatic fallback if the label matches no runner.
+        type: string
+        default: ubuntu-latest
+      environment:
+        description: GitHub environment that gates the deploy
+        type: string
+        default: production
+      working-directory:
+        type: string
+        default: "."
+      wrangler-command:
+        description: Wrangler command to run
+        type: string
+        default: deploy
+      smoke-test-command:
+        description: Command run after the deploy (empty skips)
+        type: string
+        default: ""
+    secrets:
+      cloudflare-api-token:
+        required: true
+      cloudflare-account-id:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: deploy
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 20
+    environment: ${{ inputs.environment }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+      - name: Setup Bun
+        uses: $/.github/actions/setup-bun
+        with:
+          working-directory: ${{ inputs.working-directory }}
+      - name: Install dependencies
+        working-directory: ${{ inputs.working-directory }}
+        run: bun install --frozen-lockfile
+      - name: Deploy with Wrangler
+        uses: cloudflare/wrangler-action@v3.15.0
+        with:
+          apiToken: ${{ secrets.cloudflare-api-token }}
+          accountId: ${{ secrets.cloudflare-account-id }}
+          workingDirectory: ${{ inputs.working-directory }}
+          command: ${{ inputs.wrangler-command }}
+      - name: Smoke test
+        if: inputs.smoke-test-command != ''
+        working-directory: ${{ inputs.working-directory }}
+        run: ${{ inputs.smoke-test-command }}

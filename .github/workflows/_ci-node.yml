@@ -1,0 +1,252 @@
+# _ci-node.yml - shared Node CI core.
+# Called by ci-bun.yml / ci-nextjs.yml / ci-workers.yml. Repos call the profile, never this file.
+name: _ci-node
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label for every job (e.g. self-hosted or a custom label). Defaults to a hosted runner; there is no automatic fallback if the label matches no runner.
+        type: string
+        default: ubuntu-latest
+      package-manager:
+        description: Package manager (bun or pnpm)
+        type: string
+        default: bun
+      working-directory:
+        description: Directory containing the package manifest
+        type: string
+        default: "."
+      node-version:
+        description: Node version for pnpm setups
+        type: string
+        default: lts/*
+      lint-command:
+        description: Lint command (empty skips the job)
+        type: string
+        default: bun run lint
+      typecheck-command:
+        description: Type-check command (empty skips the job)
+        type: string
+        default: bun run typecheck
+      test-command:
+        description: Test command (empty skips the job)
+        type: string
+        default: bun run test
+      build-command:
+        description: Build command (empty skips the job)
+        type: string
+        default: ""
+      e2e-command:
+        description: End-to-end command (empty skips the job)
+        type: string
+        default: ""
+      paths:
+        description: Newline-separated paths-filter globs; empty runs every job
+        type: string
+        default: ""
+      timeout-minutes:
+        description: Timeout for each check job
+        type: number
+        default: 20
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  changes:
+    name: changes
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    outputs:
+      app: ${{ steps.filter.outputs.app }}
+    steps:
+      - name: Checkout repository
+        if: github.event_name == 'push'
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+      - name: Filter changed paths
+        id: filter
+        uses: dorny/paths-filter@v4.0.3
+        with:
+          predicate-quantifier: some-with-excludes
+          filters: |
+            app:
+              ${{ inputs.paths }}
+              - '.github/workflows/**'
+
+  lint:
+    name: lint
+    needs: changes
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && inputs.lint-command != '' && (inputs.paths == '' || needs.changes.outputs.app == 'true') }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Setup Bun
+        if: inputs.package-manager == 'bun'
+        uses: $/.github/actions/setup-bun
+        with:
+          working-directory: ${{ inputs.working-directory }}
+      - name: Setup Node
+        if: inputs.package-manager == 'pnpm'
+        uses: $/.github/actions/setup-node
+        with:
+          node-version: ${{ inputs.node-version }}
+          working-directory: ${{ inputs.working-directory }}
+      - name: Install dependencies
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          if [ "${{ inputs.package-manager }}" = "pnpm" ]; then
+            pnpm install --frozen-lockfile
+          else
+            bun install --frozen-lockfile
+          fi
+      - name: Lint
+        working-directory: ${{ inputs.working-directory }}
+        run: ${{ inputs.lint-command }}
+
+  typecheck:
+    name: typecheck
+    needs: changes
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && inputs.typecheck-command != '' && (inputs.paths == '' || needs.changes.outputs.app == 'true') }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Setup Bun
+        if: inputs.package-manager == 'bun'
+        uses: $/.github/actions/setup-bun
+        with:
+          working-directory: ${{ inputs.working-directory }}
+      - name: Setup Node
+        if: inputs.package-manager == 'pnpm'
+        uses: $/.github/actions/setup-node
+        with:
+          node-version: ${{ inputs.node-version }}
+          working-directory: ${{ inputs.working-directory }}
+      - name: Install dependencies
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          if [ "${{ inputs.package-manager }}" = "pnpm" ]; then
+            pnpm install --frozen-lockfile
+          else
+            bun install --frozen-lockfile
+          fi
+      - name: Type-check
+        working-directory: ${{ inputs.working-directory }}
+        run: ${{ inputs.typecheck-command }}
+
+  test:
+    name: test
+    needs: changes
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && inputs.test-command != '' && (inputs.paths == '' || needs.changes.outputs.app == 'true') }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Setup Bun
+        if: inputs.package-manager == 'bun'
+        uses: $/.github/actions/setup-bun
+        with:
+          working-directory: ${{ inputs.working-directory }}
+      - name: Setup Node
+        if: inputs.package-manager == 'pnpm'
+        uses: $/.github/actions/setup-node
+        with:
+          node-version: ${{ inputs.node-version }}
+          working-directory: ${{ inputs.working-directory }}
+      - name: Install dependencies
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          if [ "${{ inputs.package-manager }}" = "pnpm" ]; then
+            pnpm install --frozen-lockfile
+          else
+            bun install --frozen-lockfile
+          fi
+      - name: Test
+        working-directory: ${{ inputs.working-directory }}
+        run: ${{ inputs.test-command }}
+
+  build:
+    name: build
+    needs: changes
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && inputs.build-command != '' && (inputs.paths == '' || needs.changes.outputs.app == 'true') }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Setup Bun
+        if: inputs.package-manager == 'bun'
+        uses: $/.github/actions/setup-bun
+        with:
+          working-directory: ${{ inputs.working-directory }}
+      - name: Setup Node
+        if: inputs.package-manager == 'pnpm'
+        uses: $/.github/actions/setup-node
+        with:
+          node-version: ${{ inputs.node-version }}
+          working-directory: ${{ inputs.working-directory }}
+      - name: Install dependencies
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          if [ "${{ inputs.package-manager }}" = "pnpm" ]; then
+            pnpm install --frozen-lockfile
+          else
+            bun install --frozen-lockfile
+          fi
+      - name: Build
+        working-directory: ${{ inputs.working-directory }}
+        run: ${{ inputs.build-command }}
+
+  e2e:
+    name: e2e
+    needs: changes
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && inputs.e2e-command != '' && (inputs.paths == '' || needs.changes.outputs.app == 'true') }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Setup Bun
+        if: inputs.package-manager == 'bun'
+        uses: $/.github/actions/setup-bun
+        with:
+          working-directory: ${{ inputs.working-directory }}
+      - name: Setup Node
+        if: inputs.package-manager == 'pnpm'
+        uses: $/.github/actions/setup-node
+        with:
+          node-version: ${{ inputs.node-version }}
+          working-directory: ${{ inputs.working-directory }}
+      - name: Install dependencies
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          if [ "${{ inputs.package-manager }}" = "pnpm" ]; then
+            pnpm install --frozen-lockfile
+          else
+            bun install --frozen-lockfile
+          fi
+      - name: End-to-end
+        working-directory: ${{ inputs.working-directory }}
+        run: ${{ inputs.e2e-command }}
+
+  verify:
+    name: verify
+    if: always()
+    needs: [changes, lint, typecheck, test, build, e2e]
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    steps:
+      - name: Assert no check failed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq .
+          failed=$(echo "$RESULTS" | jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key' | paste -sd, -)
+          if [ -n "$failed" ]; then
+            echo "::error::Failed jobs: $failed"
+            exit 1
+          fi

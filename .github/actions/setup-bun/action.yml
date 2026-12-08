@@ -1,0 +1,26 @@
+name: Setup Bun
+description: Install Bun from the repo's package.json and cache its install cache.
+
+inputs:
+  bun-version-file:
+    description: File that declares the Bun version
+    default: package.json
+  working-directory:
+    description: Directory whose lockfile keys the cache
+    default: "."
+
+runs:
+  using: composite
+  steps:
+    - name: Install Bun
+      uses: oven-sh/setup-bun@v2.2.0
+      with:
+        bun-version-file: ${{ inputs.bun-version-file }}
+
+    - name: Cache Bun install cache
+      uses: actions/cache@v6.1.0
+      with:
+        path: ~/.bun/install/cache
+        key: bun-${{ runner.os }}-${{ hashFiles(format('{0}/bun.lock', inputs.working-directory), format('{0}/bun.lockb', inputs.working-directory)) }}
+        restore-keys: |
+          bun-${{ runner.os }}-

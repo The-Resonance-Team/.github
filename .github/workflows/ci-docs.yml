@@ -1,0 +1,94 @@
+# ci-docs - CI profile for static documentation sites: install, build, upload the artifact.
+name: ci-docs
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label for every job (e.g. self-hosted or a custom label). Defaults to a hosted runner; there is no automatic fallback if the label matches no runner.
+        type: string
+        default: ubuntu-latest
+      working-directory:
+        type: string
+        default: "."
+      package-manager:
+        description: Package manager (bun or pnpm)
+        type: string
+        default: bun
+      install-command:
+        description: Dependency install command (empty skips install)
+        type: string
+        default: bun install --frozen-lockfile
+      build-command:
+        type: string
+        default: bun run build
+      output-directory:
+        description: Build output directory to upload
+        type: string
+        default: dist
+      paths:
+        type: string
+        default: ""
+      timeout-minutes:
+        type: number
+        default: 20
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  changes:
+    name: changes
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    outputs:
+      app: ${{ steps.filter.outputs.app }}
+    steps:
+      - name: Checkout repository
+        if: github.event_name == 'push'
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+      - name: Filter changed paths
+        id: filter
+        uses: dorny/paths-filter@v4.0.3
+        with:
+          predicate-quantifier: some-with-excludes
+          filters: |
+            app:
+              ${{ inputs.paths }}
+              - '.github/workflows/**'
+
+  build:
+    name: build
+    needs: changes
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && (inputs.paths == '' || needs.changes.outputs.app == 'true') }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Setup Bun
+        if: inputs.package-manager == 'bun'
+        uses: $/.github/actions/setup-bun
+        with:
+          working-directory: ${{ inputs.working-directory }}
+      - name: Setup Node
+        if: inputs.package-manager == 'pnpm'
+        uses: $/.github/actions/setup-node
+        with:
+          working-directory: ${{ inputs.working-directory }}
+      - name: Install dependencies
+        if: inputs.install-command != ''
+        working-directory: ${{ inputs.working-directory }}
+        run: ${{ inputs.install-command }}
+      - name: Build
+        working-directory: ${{ inputs.working-directory }}
+        run: ${{ inputs.build-command }}
+      - name: Upload build output
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: docs-build
+          path: ${{ inputs.working-directory }}/${{ inputs.output-directory }}
+          if-no-files-found: error

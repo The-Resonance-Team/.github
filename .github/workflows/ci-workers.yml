@@ -1,0 +1,64 @@
+# ci-workers - CI profile for Cloudflare Workers on Bun: checks plus a Wrangler dry-run deploy.
+name: ci-workers
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label for every job (e.g. self-hosted or a custom label). Defaults to a hosted runner; there is no automatic fallback if the label matches no runner.
+        type: string
+        default: ubuntu-latest
+      working-directory:
+        type: string
+        default: "."
+      lint-command:
+        type: string
+        default: bun run lint
+      typecheck-command:
+        type: string
+        default: bun run typecheck
+      test-command:
+        type: string
+        default: bun run test
+      paths:
+        type: string
+        default: ""
+      timeout-minutes:
+        type: number
+        default: 20
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/_ci-node.yml
+    with:
+      runner: ${{ inputs.runner }}
+      package-manager: bun
+      working-directory: ${{ inputs.working-directory }}
+      lint-command: ${{ inputs.lint-command }}
+      typecheck-command: ${{ inputs.typecheck-command }}
+      test-command: ${{ inputs.test-command }}
+      paths: ${{ inputs.paths }}
+      timeout-minutes: ${{ inputs.timeout-minutes }}
+
+  wrangler-dry-run:
+    name: wrangler dry-run
+    needs: ci
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Setup Bun
+        uses: $/.github/actions/setup-bun
+        with:
+          working-directory: ${{ inputs.working-directory }}
+      - name: Install dependencies
+        working-directory: ${{ inputs.working-directory }}
+        run: bun install --frozen-lockfile
+      - name: Wrangler dry-run
+        working-directory: ${{ inputs.working-directory }}
+        run: bunx wrangler deploy --dry-run --outdir dist

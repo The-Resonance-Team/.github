@@ -1,0 +1,94 @@
+# pr-hygiene - PR title, size label, first-timer welcome, and stale sweeps.
+# Caller triggers pull_request_target (API-only, never checks out PR code) and optionally a schedule.
+name: pr-hygiene
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label for every job (e.g. self-hosted or a custom label). Defaults to a hosted runner; there is no automatic fallback if the label matches no runner.
+        type: string
+        default: ubuntu-latest
+      stale-days: 
+        description: Days before an issue or PR is marked stale
+        type: number
+        default: 30
+      close-days:
+        description: Days before a stale issue or PR is closed
+        type: number
+        default: 10
+
+permissions:
+  contents: read
+
+jobs:
+  title:
+    name: title
+    if: ${{ github.event_name == 'pull_request_target' || github.event_name == 'pull_request' }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    steps:
+      - name: Check conventional commit title
+        uses: actions/github-script@v9.0.0
+        with:
+          script: |
+            const title = context.payload.pull_request.title;
+            const re = /^(feat|fix|chore|docs|refactor|test|perf|ci|build|revert)(([a-z0-9 ._-]+))?!?: .+/i;
+            if (!re.test(title)) {
+              core.setFailed(
+                'PR title must be a conventional commit, e.g. "feat(web): add login" or "fix: race in queue". ' +
+                'Got: "' + title + '"'
+              );
+            }
+
+  label:
+    name: label
+    if: ${{ github.event_name == 'pull_request_target' || github.event_name == 'pull_request' }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Welcome first-time contributors
+        if: ${{ github.event.pull_request.author_association == 'FIRST_TIME_CONTRIBUTOR' || github.event.pull_request.author_association == 'FIRST_TIMER' }}
+        uses: actions/github-script@v9.0.0
+        with:
+          script: |
+            await github.rest.issues.createComment({
+              ...context.repo,
+              issue_number: context.payload.pull_request.number,
+              body: 'Welcome and thanks for your first pull request! A maintainer will review it soon. ' +
+                'Please make sure CI is green and the PR description explains the why, not only the what.',
+            });
+      - name: Apply size label
+        uses: actions/github-script@v9.0.0
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const total = pr.additions + pr.deletions;
+            const size = total < 50 ? 'xs' : total < 250 ? 's' : total < 1000 ? 'm' : total < 5000 ? 'l' : 'xl';
+            const label = 'size:' + size;
+            await github.rest.issues.addLabels({ ...context.repo, issue_number: pr.number, labels: [label] });
+
+  stale:
+    name: stale
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/stale@v9.1.0
+        with:
+          days-before-stale: ${{ inputs.stale-days }}
+          days-before-close: ${{ inputs.close-days }}
+          stale-issue-label: stale
+          stale-pr-label: stale
+          stale-issue-message: This issue has had no activity for a while and is marked stale. Comment to keep it open.
+          stale-pr-message: This PR has had no activity for a while and is marked stale. Push an update to keep it open.
+          exempt-issue-labels: pinned,security
+          exempt-pr-labels: pinned,security

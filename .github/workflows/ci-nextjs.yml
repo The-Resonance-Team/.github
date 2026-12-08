@@ -1,0 +1,65 @@
+# ci-nextjs - CI profile for Next.js apps. Package manager defaults to bun; pass pnpm for pnpm repos.
+name: ci-nextjs
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label for every job (e.g. self-hosted or a custom label). Defaults to a hosted runner; there is no automatic fallback if the label matches no runner.
+        type: string
+        default: ubuntu-latest
+      working-directory:
+        description: Directory containing the package manifest
+        type: string
+        default: "."
+      package-manager:
+        description: Package manager (bun or pnpm)
+        type: string
+        default: bun
+      node-version:
+        type: string
+        default: lts/*
+      lint-command:
+        description: Lint command (empty = "<package-manager> run lint")
+        type: string
+        default: ""
+      typecheck-command:
+        type: string
+        default: ""
+      test-command:
+        type: string
+        default: ""
+      build-command:
+        type: string
+        default: ""
+      e2e-command:
+        description: Playwright command; install browsers in the command or the repo
+        type: string
+        default: ""
+      paths:
+        description: Newline-separated paths-filter globs; empty runs every job
+        type: string
+        default: ""
+      timeout-minutes:
+        type: number
+        default: 30
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/_ci-node.yml
+    with:
+      runner: ${{ inputs.runner }}
+      package-manager: ${{ inputs.package-manager }}
+      working-directory: ${{ inputs.working-directory }}
+      node-version: ${{ inputs.node-version }}
+      lint-command: ${{ inputs.lint-command || format('{0} run lint', inputs.package-manager) }}
+      typecheck-command: ${{ inputs.typecheck-command || format('{0} run typecheck', inputs.package-manager) }}
+      test-command: ${{ inputs.test-command || format('{0} run test', inputs.package-manager) }}
+      build-command: ${{ inputs.build-command || format('{0} run build', inputs.package-manager) }}
+      e2e-command: ${{ inputs.e2e-command }}
+      paths: ${{ inputs.paths }}
+      timeout-minutes: ${{ inputs.timeout-minutes }}

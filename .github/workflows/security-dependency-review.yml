@@ -1,0 +1,38 @@
+# security-dependency-review - block PRs that add vulnerable or unwanted dependencies.
+# Public repos: free. Private repos need GitHub Advanced Security.
+name: security-dependency-review
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label for every job (e.g. self-hosted or a custom label). Defaults to a hosted runner; there is no automatic fallback if the label matches no runner.
+        type: string
+        default: ubuntu-latest
+      fail-on-severity:
+        type: string
+        default: high
+      deny-licenses:
+        description: Comma-separated SPDX license list to deny (empty allows all)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  dependency-review:
+    name: dependency review
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+      - name: Review dependencies
+        uses: actions/dependency-review-action@v5.0.1
+        with:
+          fail-on-severity: ${{ inputs.fail-on-severity }}
+          deny-licenses: ${{ inputs.deny-licenses }}
+          comment-summary-in-pr: on-failure
