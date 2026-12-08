@@ -1,0 +1,89 @@
+# cache-maintenance - keeps GitHub Actions caches and self-hosted runner build
+# caches bounded. Schedule runs prune for real; manual runs default to dry-run.
+name: cache-maintenance
+
+on:
+  schedule:
+    - cron: '43 4 * * 0' # weekly, offset from the top of the hour
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Report what would be deleted without deleting
+        type: boolean
+        default: true
+      clean_runners:
+        description: Also clean this repo's build caches on the self-hosted runners
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cache-maintenance
+  cancel-in-progress: false
+
+env:
+  CACHE_BUDGET_BYTES: 2147483648 # 2 GiB
+
+jobs:
+  github-caches:
+    name: Prune Actions caches
+    if: github.repository == 'The-Resonance-Team/.github'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write # deleting caches
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DRY_RUN: ${{ github.event_name == 'schedule' && 'false' || inputs.dry_run }}
+    steps:
+      - name: Prune
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          gh api --paginate "repos/$repo/actions/caches?per_page=100" \
+            --jq '.actions_caches[] | [.id, .key, .ref, .size_in_bytes, .created_at] | @tsv' > /tmp/caches.tsv
+          total=$(awk -F'\t' '{s+=$4} END {print s+0}' /tmp/caches.tsv)
+          echo "caches: $(wc -l < /tmp/caches.tsv | tr -d ' ')  total: $((total/1024/1024)) MiB  budget: $((CACHE_BUDGET_BYTES/1024/1024)) MiB"
+
+          : > /tmp/delete.txt
+          # 1. Caches for pull-request refs are dead once the run is superseded.
+          awk -F'\t' '$3 ~ /^refs\/pull\// {print $1}' /tmp/caches.tsv >> /tmp/delete.txt
+          # 2. Within one ref+key, keep only the newest cache.
+          sort -t$'\t' -k3,3 -k2,2 -k5,5r /tmp/caches.tsv | awk -F'\t' 'seen[$3"|"$2]++ {print $1}' >> /tmp/delete.txt
+          # 3. Over budget: drop the oldest remaining caches until it fits.
+          keep=$total
+          while IFS=$'\t' read -r id key ref size created; do
+            [ "$keep" -le "$CACHE_BUDGET_BYTES" ] && break
+            grep -qx "$id" /tmp/delete.txt && continue
+            echo "$id" >> /tmp/delete.txt
+            keep=$((keep - size))
+          done < <(sort -t$'\t' -k5,5 /tmp/caches.tsv)
+          sort -u /tmp/delete.txt -o /tmp/delete.txt
+
+          echo "to delete: $(wc -l < /tmp/delete.txt | tr -d ' ')"
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "(dry run - nothing deleted)"
+            exit 0
+          fi
+          while read -r id; do
+            gh api --method DELETE "repos/$repo/actions/caches/$id"
+          done < /tmp/delete.txt
+
+  runner-caches:
+    name: Clean runner build caches
+    if: github.repository == 'The-Resonance-Team/.github' && github.event_name == 'workflow_dispatch' && inputs.clean_runners
+    runs-on: [self-hosted, sang-server]
+    timeout-minutes: 10
+    steps:
+      - name: Report and clean this repo's workspace caches
+        run: |
+          set -euo pipefail
+          ws="$GITHUB_WORKSPACE"
+          echo "before:"
+          du -sh "$ws/.turbo" "$ws/node_modules/.cache" "$ws/.next/cache" 2>/dev/null || true
+          rm -rf "$ws/.turbo" "$ws/node_modules/.cache" "$ws/.next/cache"
+          rm -rf "${RUNNER_TEMP:?}"/* 2>/dev/null || true
+          echo "cleaned workspace caches and runner temp for $ws"
