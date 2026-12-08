@@ -37,6 +37,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'cloudflare/wrangler-action@v3.15.0'
         - 'oven-sh/setup-bun@v2.2.0'
+    '.github/workflows/org-cleanup-weekly.yml': []
     '.github/workflows/pr-hygiene.yml':
         - 'actions/github-script@v9.0.0'
         - 'actions/stale@v9.1.0'

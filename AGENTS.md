@@ -12,11 +12,11 @@ Resonance Team repository.
 
 ## Working rules
 
-1. **Reusable workflows never trigger on their own.** Every shared file in
-   `.github/workflows/` declares `on: workflow_call` (plus nothing else).
-   `self-ci.yml` is the single exception: it has repo triggers and only
-   validates the library itself. Callers own `push`/`pull_request` triggers,
-   concurrency, and permissions.
+1. **Reusable workflows never trigger on their own.** A workflow that
+   declares `on: workflow_call` has no other triggers. Repo-local workflows
+   (`self-ci.yml`, `org-cleanup-weekly.yml`) don't declare `workflow_call` and
+   are never called from product repos. Callers own `push`/`pull_request`
+   triggers, concurrency, and permissions.
 2. **Callers pin the moving major tag `@v1`.** Safe changes move the tag;
    breaking changes to an input or job output bump to `v2`.
 3. **Action refs are latest-major tags, not inline SHAs.** After changing any
