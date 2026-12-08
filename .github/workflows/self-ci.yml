@@ -30,8 +30,9 @@ jobs:
           # Repo-local workflows (self-ci, org-cleanup-weekly) simply don't declare workflow_call.
           for f in .github/workflows/*.yml; do
             if grep -q 'workflow_call' "$f"; then
-              if grep -qE '^  (push|pull_request|pull_request_target|schedule|workflow_dispatch|release|issues|issue_comment|merge_group|branch_protection_rule):' "$f"; then
-                echo "::error::$f declares workflow_call and its own triggers"
+              triggers=$(awk '/^on:/{flag=1;next} /^[A-Za-z]/{flag=0} flag' "$f" | grep -oE '^  (push|pull_request|pull_request_target|schedule|workflow_dispatch|release|issues|issue_comment|merge_group|branch_protection_rule):' || true)
+              if [ -n "$triggers" ]; then
+                echo "::error::$f declares workflow_call and its own triggers: $triggers"
                 exit 1
               fi
             fi
