@@ -1,0 +1,55 @@
+# ci-nextjs - CI profile for Next.js apps on pnpm.
+name: ci-nextjs
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Directory containing the package manifest
+        type: string
+        default: "."
+      node-version:
+        type: string
+        default: lts/*
+      lint-command:
+        type: string
+        default: pnpm lint
+      typecheck-command:
+        type: string
+        default: pnpm typecheck
+      test-command:
+        type: string
+        default: pnpm test
+      build-command:
+        type: string
+        default: pnpm build
+      e2e-command:
+        description: Playwright command; install browsers in the command or the repo
+        type: string
+        default: ""
+      paths:
+        description: Newline-separated paths-filter globs; empty runs every job
+        type: string
+        default: ""
+      timeout-minutes:
+        type: number
+        default: 30
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/_ci-node.yml
+    with:
+      package-manager: pnpm
+      working-directory: ${{ inputs.working-directory }}
+      node-version: ${{ inputs.node-version }}
+      lint-command: ${{ inputs.lint-command }}
+      typecheck-command: ${{ inputs.typecheck-command }}
+      test-command: ${{ inputs.test-command }}
+      build-command: ${{ inputs.build-command }}
+      e2e-command: ${{ inputs.e2e-command }}
+      paths: ${{ inputs.paths }}
+      timeout-minutes: ${{ inputs.timeout-minutes }}

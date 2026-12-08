@@ -1,0 +1,38 @@
+# self-ci - the only workflow in this repo with its own triggers: it validates the shared library itself.
+name: self-ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: self-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Parse every workflow as YAML
+        run: |
+          ruby -e 'require "yaml"; Dir[".github/workflows/*.yml"].each { |f| YAML.load_file(f, aliases: true) || raise("empty: #{f}") }; puts "yaml ok"'
+      - name: Shared workflows are workflow_call only
+        run: |
+          for f in .github/workflows/*.yml; do
+            [ "$f" = ".github/workflows/self-ci.yml" ] && continue
+            grep -q 'workflow_call' "$f" || { echo "::error::$f is missing workflow_call"; exit 1; }
+          done
+      - name: Verify the actions lockfile
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh extension install github/gh-actions-lock
+          gh actions-lock --verify

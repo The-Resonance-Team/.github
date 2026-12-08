@@ -1,0 +1,135 @@
+# Workflow catalog
+
+All paths are `.github/workflows/<name>.yml` in this repo. Call them with
+`The-Resonance-Team/.github/.github/workflows/<name>.yml@v1`.
+
+## CI profiles
+
+| Workflow | Purpose |
+|---|---|
+| `ci-bun.yml` | Bun/TypeScript: lint, typecheck, test, optional build/e2e |
+| `ci-nextjs.yml` | Next.js on pnpm: same jobs with Next defaults |
+| `ci-workers.yml` | Cloudflare Workers on Bun: checks + Wrangler dry-run |
+| `ci-python.yml` | Python on uv: ruff, optional typecheck, pytest |
+| `ci-flutter.yml` | Flutter: analyze, test, optional build |
+| `ci-docs.yml` | Static docs: install, build, upload artifact |
+
+Every profile accepts `paths` (newline-separated paths-filter globs),
+`working-directory`, `timeout-minutes`, and per-job command overrides. An
+empty command skips that job.
+
+## Security
+
+| Workflow | Trigger it on | Notes |
+|---|---|---|
+| `security-codeql.yml` | push main, PR, weekly schedule | `languages` input is a JSON array |
+| `security-secret-scan.yml` | push, PR | TruffleHog, verified secrets only |
+| `security-dependency-review.yml` | pull_request | Public repos or GHAS |
+| `security-scorecard.yml` | weekly schedule, branch_protection_rule | Public repos only |
+
+## Automation
+
+| Workflow | Trigger it on | Notes |
+|---|---|---|
+| `pr-hygiene.yml` | pull_request_target, daily schedule | Conventional title, size label, first-timer welcome, stale sweep |
+| `release-npm.yml` | push tags `v*` | Tag must equal `v` + package.json version; publishes with provenance and creates the GitHub release |
+| `deploy-workers.yml` | push main or dispatch | Runs in the caller's `environment`; needs Cloudflare secrets |
+
+## Caller snippets
+
+### CI
+
+```yaml
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  ci:
+    uses: The-Resonance-Team/.github/.github/workflows/ci-bun.yml@v1
+    with:
+      paths: |
+        - 'src/**'
+        - 'package.json'
+        - 'bun.lock'
+```
+
+### PR hygiene
+
+```yaml
+name: PR hygiene
+on:
+  pull_request_target:
+    types: [opened, edited, synchronize, reopened]
+  schedule:
+    - cron: '17 3 * * *'
+permissions:
+  contents: read
+jobs:
+  hygiene:
+    uses: The-Resonance-Team/.github/.github/workflows/pr-hygiene.yml@v1
+```
+
+`pull_request_target` is safe here because the workflow never checks out PR
+code: it reads the event payload and calls the API only.
+
+### Security
+
+```yaml
+name: Security
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '23 4 * * 1'
+jobs:
+  codeql:
+    uses: The-Resonance-Team/.github/.github/workflows/security-codeql.yml@v1
+  secrets:
+    uses: The-Resonance-Team/.github/.github/workflows/security-secret-scan.yml@v1
+  deps:
+    if: github.event_name == 'pull_request'
+    uses: The-Resonance-Team/.github/.github/workflows/security-dependency-review.yml@v1
+  scorecard:
+    if: github.event_name == 'schedule' && !github.event.repository.private
+    uses: The-Resonance-Team/.github/.github/workflows/security-scorecard.yml@v1
+```
+
+### Release
+
+```yaml
+name: Release
+on:
+  push:
+    tags: ['v*']
+jobs:
+  release:
+    uses: The-Resonance-Team/.github/.github/workflows/release-npm.yml@v1
+    secrets:
+      npm-token: ${{ secrets.NPM_TOKEN }}
+```
+
+### Deploy
+
+```yaml
+name: Deploy
+on:
+  push:
+    branches: [main]
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    uses: The-Resonance-Team/.github/.github/workflows/deploy-workers.yml@v1
+    with:
+      environment: production
+    secrets: inherit
+```

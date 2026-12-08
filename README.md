@@ -1,41 +1,64 @@
-# The Resonance Team
+# The Resonance Team - .github
 
-The Resonance Team is a product engineering organization focused on shipping
-reliable web, API, and mobile experiences with a strong emphasis on developer
-experience, review discipline, and operational clarity.
+Organization-wide community health files, shared engineering standards, and the
+reusable GitHub Actions library that every Resonance Team repository calls.
 
-We build AI-powered products that ship across surfaces — web, native mobile
-(iOS + Android), and Zalo Mini App. Based in Vietnam, serving users wherever
-they interact with AI.
+We are a product engineering organization shipping AI-powered experiences
+across web, mobile, and Zalo Mini App. Based in Vietnam.
 
-## What we build
+## What lives here
 
-| Surface | Stack |
+| Path | What it is |
 |---|---|
-| Web | Next.js (App Router) + TypeScript |
-| Mobile | Flutter (Dart); Swift native when needed |
-| Zalo | ZMP SDK (situational, VN-market products) |
-| Backend | NestJS API + FastAPI AI service |
-| Infra | Self-hosted Docker Compose on VPS |
+| `profile/README.md` | Org landing page on github.com/The-Resonance-Team |
+| `docs/` | Engineering standards: stack, architecture, workflow, CI, security, infra |
+| `docs/ci/` | Shared workflow catalog, stack profiles, rollout matrix |
+| `docs/agents/` | Agent conventions: issue tracker, triage labels, domain docs |
+| `.github/workflows/` | Reusable CI/CD workflows (`workflow_call`). Repos call them; they never trigger here |
+| `.github/actions/` | Composite actions: `setup-bun`, `setup-node`, `setup-uv` |
+| `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md` | Default templates inherited by every org repo |
+
+## Using the shared workflows
+
+Call a profile from your repo workflow, pinned to the moving major tag:
+
+```yaml
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  ci:
+    uses: The-Resonance-Team/.github/.github/workflows/ci-bun.yml@v1
+```
+
+- Catalog and caller snippets: [docs/ci/workflows.md](docs/ci/workflows.md)
+- Stack profiles: [docs/ci/profiles.md](docs/ci/profiles.md)
+- Per-repo rollout: [docs/ci/rollout.md](docs/ci/rollout.md)
 
 ## Standards
 
-This org is built on a shared stack and a shared workflow. Every new
-application starts from the same baseline — no reinventing.
+- [Tech stack](docs/tech-stack.md) - stack table, per-layer defaults
+- [Architecture](docs/architecture.md) - system shape and data flow
+- [New app checklist](docs/new-app-checklist.md) - bootstrap recipe
+- [Workflow](docs/workflow.md) - branch, commit, review, issue conventions
+- [Developer loop](docs/developer-loop.md) - inspect, change, prove, hand off
+- [CI/CD](docs/ci/README.md) - shared pipelines and their design principles
+- [Infrastructure](docs/infrastructure.md) - VPS, Compose, TLS, deploy
+- [Security](docs/security.md) - secrets, access, dependency policy
+- [ADR log](docs/adr/) - why we chose what we chose
 
-- [Tech stack](docs/tech-stack.md) — full stack table, per-layer defaults
-- [Architecture](docs/architecture.md) — system shape and data flow
-- [New app checklist](docs/new-app-checklist.md) — step-by-step bootstrap recipe
-- [Workflow](docs/workflow.md) — branch, commit, review, issue conventions
-- [Developer loop](docs/developer-loop.md) — anchor, proof, failure, delegation,
-  and handoff standard
-- [Project loop template](docs/templates/project-developer-loop.md) — shared
-  per-project overlay
-- [Developer handoff template](docs/templates/developer-handoff.md) —
-  continuation contract
-- [Infrastructure](docs/infrastructure.md) — VPS, Compose, TLS, deploy
-- [ADR log](docs/adr/) — why we chose what we chose
+## For agents
+
+[AGENTS.md](AGENTS.md) is the guide for AI agents working in this repo and in
+org repos; [GLOSSARY.md](GLOSSARY.md) defines the shared vocabulary.
 
 ## Contact
 
-[**Discord / email / site**] — **[PLACEHOLDER]** ✏️
+Open an issue in this repository or reach the team on Discord.

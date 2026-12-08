@@ -1,0 +1,50 @@
+# ci-bun - CI profile for Bun/TypeScript libraries and apps.
+name: ci-bun
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Directory containing the package manifest
+        type: string
+        default: "."
+      lint-command:
+        type: string
+        default: bun run lint
+      typecheck-command:
+        type: string
+        default: bun run typecheck
+      test-command:
+        type: string
+        default: bun run test
+      build-command:
+        type: string
+        default: ""
+      e2e-command:
+        type: string
+        default: ""
+      paths:
+        description: Newline-separated paths-filter globs; empty runs every job
+        type: string
+        default: ""
+      timeout-minutes:
+        type: number
+        default: 20
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/_ci-node.yml
+    with:
+      package-manager: bun
+      working-directory: ${{ inputs.working-directory }}
+      lint-command: ${{ inputs.lint-command }}
+      typecheck-command: ${{ inputs.typecheck-command }}
+      test-command: ${{ inputs.test-command }}
+      build-command: ${{ inputs.build-command }}
+      e2e-command: ${{ inputs.e2e-command }}
+      paths: ${{ inputs.paths }}
+      timeout-minutes: ${{ inputs.timeout-minutes }}
