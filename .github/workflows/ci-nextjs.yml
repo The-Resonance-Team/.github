@@ -1,4 +1,4 @@
-# ci-nextjs - CI profile for Next.js apps on pnpm.
+# ci-nextjs - CI profile for Next.js apps. Package manager defaults to pnpm; pass bun for bun repos.
 name: ci-nextjs
 
 on:
