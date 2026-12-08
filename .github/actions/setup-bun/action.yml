@@ -3,7 +3,7 @@ description: Install Bun from the repo's package.json and cache its install cach
 
 inputs:
   bun-version-file:
-    description: File that declares the Bun version
+    description: File that declares the Bun version (package.json packageManager, .bun-version, or .tool-versions)
     default: package.json
   working-directory:
     description: Directory whose lockfile keys the cache
@@ -12,7 +12,56 @@ inputs:
 runs:
   using: composite
   steps:
+    # Self-hosted runners share one `~/.bun`. Re-installing the same version
+    # while another job executes it fails with ETXTBSY and can corrupt the
+    # binary other jobs are using, so install only when the pinned version is
+    # missing or different.
+    - name: Check pinned bun
+      id: bun
+      shell: bash
+      env:
+        BUN_VERSION_FILE: ${{ inputs.bun-version-file }}
+      run: |
+        resolve_version() {
+          case "$1" in
+            *package.json) sed -n 's/.*"packageManager": *"bun@\([^"]*\)".*/\1/p' "$1" ;;
+            *.tool-versions) awk '$1 == "bun" { print $2 }' "$1" ;;
+            *) tr -d '[:space:]' < "$1" ;;
+          esac
+        }
+        want="$(resolve_version "$BUN_VERSION_FILE")"
+        # package.json is the source that gets bumped: when it pins a bun
+        # version, it wins over the version file.
+        if [ -f package.json ]; then
+          pinned="$(resolve_version package.json)"
+          if [ -n "$pinned" ]; then
+            want="$pinned"
+          fi
+        fi
+        if [ -z "$want" ]; then
+          echo "::error::could not read a bun version from $BUN_VERSION_FILE"
+          exit 1
+        fi
+        bin="$HOME/.bun/bin/bun"
+        got=""
+        for _ in 1 2 3 4 5; do
+          if [ -x "$bin" ]; then
+            got="$("$bin" --version 2>/dev/null || true)"
+          fi
+          [ "$got" = "$want" ] && break
+          sleep 2
+        done
+        if [ "$got" = "$want" ]; then
+          echo "$HOME/.bun/bin" >> "$GITHUB_PATH"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          echo "bun $want already installed"
+        else
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+          echo "bun $want needs install (found: ${got:-none})"
+        fi
+
     - name: Install Bun
+      if: steps.bun.outputs.ready != 'true'
       uses: oven-sh/setup-bun@v2.2.0
       with:
         bun-version-file: ${{ inputs.bun-version-file }}
