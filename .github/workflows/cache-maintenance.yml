@@ -1,0 +1,115 @@
+# cache-maintenance - keeps GitHub Actions caches across the whole org and
+# this repo's runner build caches bounded. Schedule runs prune for real;
+# manual runs default to dry-run.
+name: cache-maintenance
+
+on:
+  schedule:
+    - cron: '43 4 * * 0' # weekly, offset from the top of the hour
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Report what would be deleted without deleting
+        type: boolean
+        default: true
+      clean_runners:
+        description: Also clean this repo's build caches on the self-hosted runners
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cache-maintenance
+  cancel-in-progress: false
+
+env:
+  CACHE_BUDGET_BYTES: 2147483648 # per repo, 2 GiB
+  ORG: The-Resonance-Team
+
+jobs:
+  github-caches:
+    name: Prune Actions caches (org)
+    if: github.repository == 'The-Resonance-Team/.github'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: write # deleting caches in this repo when no org token is set
+      contents: read
+    env:
+      GH_TOKEN: ${{ secrets.ORG_CLEANUP_TOKEN || github.token }}
+      DRY_RUN: ${{ github.event_name == 'schedule' && 'false' || inputs.dry_run }}
+    steps:
+      - name: Prune
+        run: |
+          set -euo pipefail
+          tab=$(printf '\t')
+
+          rate_guard() {
+            rem=$(gh api rate_limit --jq '.resources.core.remaining' 2>/dev/null || echo 5000)
+            if [ "$rem" -lt 200 ]; then
+              echo "rate limit low ($rem), sleeping 60s"
+              sleep 60
+            fi
+          }
+
+          prune() {
+            repo="$1"
+            if ! gh api --paginate "repos/$repo/actions/caches?per_page=100" \
+              --jq '.actions_caches[] | [.id, .key, .ref, .size_in_bytes, .created_at] | @tsv' > /tmp/caches.tsv 2>/dev/null; then
+              echo "$repo: no access, skip"
+              return 0
+            fi
+            if [ ! -s /tmp/caches.tsv ]; then
+              echo "$repo: no caches"
+              return 0
+            fi
+            total=$(awk -F'\t' '{s+=$4} END {print s+0}' /tmp/caches.tsv)
+            {
+              # 1. Caches for pull-request refs are dead once the run is superseded.
+              awk -F'\t' '$3 ~ /^refs\/pull\// {print $1}' /tmp/caches.tsv
+              # 2. Within one ref+key, keep only the newest cache.
+              sort -t"$tab" -k3,3 -k2,2 -k5,5r /tmp/caches.tsv | awk -F'\t' 'seen[$3"|"$2]++ {print $1}'
+            } > /tmp/delete.txt
+            # 3. Over budget: drop the oldest remaining caches until it fits.
+            grep -vxF -f /tmp/delete.txt /tmp/caches.tsv 2>/dev/null \
+              | awk -F'\t' -v budget="$CACHE_BUDGET_BYTES" -v keep="$total" '{ if (keep <= budget) exit; print $1; keep -= $4 }' > /tmp/over-budget.txt
+            cat /tmp/over-budget.txt >> /tmp/delete.txt
+            sort -u /tmp/delete.txt -o /tmp/delete.txt
+
+            count=$(wc -l < /tmp/caches.tsv | tr -d ' ')
+            todo=$(wc -l < /tmp/delete.txt | tr -d ' ')
+            echo "$repo: $count caches, $((total/1024/1024)) MiB, delete $todo"
+            [ "$DRY_RUN" = "true" ] && return 0
+            while read -r id; do
+              gh api --method DELETE "repos/$repo/actions/caches/$id" >/dev/null 2>&1 || echo "  skip $id"
+            done < /tmp/delete.txt
+          }
+
+          # With the org token every repo is pruned; without it, only this one.
+          if repos=$(gh repo list "$ORG" --limit 1000 --json name --jq '.[].name' 2>/dev/null); then
+            for name in $repos; do
+              rate_guard
+              prune "$ORG/$name"
+            done
+          else
+            echo "::warning::no org access with this token, pruning $GITHUB_REPOSITORY only"
+            prune "$GITHUB_REPOSITORY"
+          fi
+
+  runner-caches:
+    name: Clean runner build caches
+    if: github.repository == 'The-Resonance-Team/.github' && github.event_name == 'workflow_dispatch' && inputs.clean_runners
+    runs-on: [self-hosted, sang-server]
+    timeout-minutes: 10
+    steps:
+      - name: Report and clean this repo's workspace caches
+        run: |
+          set -euo pipefail
+          ws="$GITHUB_WORKSPACE"
+          echo "before:"
+          du -sh "$ws/.turbo" "$ws/node_modules/.cache" "$ws/.next/cache" 2>/dev/null || true
+          rm -rf "$ws/.turbo" "$ws/node_modules/.cache" "$ws/.next/cache"
+          rm -rf "${RUNNER_TEMP:?}"/* 2>/dev/null || true
+          echo "cleaned workspace caches and runner temp for $ws"

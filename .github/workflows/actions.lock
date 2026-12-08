@@ -10,6 +10,7 @@ workflows:
         - 'dorny/paths-filter@v4.0.3'
         - 'oven-sh/setup-bun@v2.2.0'
         - 'pnpm/action-setup@v6.1.1'
+    '.github/workflows/cache-maintenance.yml': []
     '.github/workflows/ci-bun.yml': []
     '.github/workflows/ci-docs.yml':
         - 'actions/cache@v6.1.0'
