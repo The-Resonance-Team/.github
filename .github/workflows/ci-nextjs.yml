@@ -12,21 +12,26 @@ on:
         description: Directory containing the package manifest
         type: string
         default: "."
+      package-manager:
+        description: Package manager (pnpm or bun)
+        type: string
+        default: pnpm
       node-version:
         type: string
         default: lts/*
       lint-command:
+        description: Lint command (empty = "<package-manager> run lint")
         type: string
-        default: pnpm lint
+        default: ""
       typecheck-command:
         type: string
-        default: pnpm typecheck
+        default: ""
       test-command:
         type: string
-        default: pnpm test
+        default: ""
       build-command:
         type: string
-        default: pnpm build
+        default: ""
       e2e-command:
         description: Playwright command; install browsers in the command or the repo
         type: string
@@ -48,13 +53,13 @@ jobs:
     uses: ./.github/workflows/_ci-node.yml
     with:
       runner: ${{ inputs.runner }}
-      package-manager: pnpm
+      package-manager: ${{ inputs.package-manager }}
       working-directory: ${{ inputs.working-directory }}
       node-version: ${{ inputs.node-version }}
-      lint-command: ${{ inputs.lint-command }}
-      typecheck-command: ${{ inputs.typecheck-command }}
-      test-command: ${{ inputs.test-command }}
-      build-command: ${{ inputs.build-command }}
+      lint-command: ${{ inputs.lint-command || format('{0} run lint', inputs.package-manager) }}
+      typecheck-command: ${{ inputs.typecheck-command || format('{0} run typecheck', inputs.package-manager) }}
+      test-command: ${{ inputs.test-command || format('{0} run test', inputs.package-manager) }}
+      build-command: ${{ inputs.build-command || format('{0} run build', inputs.package-manager) }}
       e2e-command: ${{ inputs.e2e-command }}
       paths: ${{ inputs.paths }}
       timeout-minutes: ${{ inputs.timeout-minutes }}
