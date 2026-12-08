@@ -36,5 +36,9 @@ jobs:
         uses: github/codeql-action/init@v4.39.5
         with:
           languages: ${{ matrix.language }}
+      - name: Autobuild
+        # Compiled languages need a build between init and analyze; interpreted ones do not.
+        if: contains(fromJSON('["java-kotlin","csharp","cpp","go"]'), matrix.language)
+        uses: github/codeql-action/autobuild@v4
       - name: Analyze
         uses: github/codeql-action/analyze@v4.39.5
