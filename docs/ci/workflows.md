@@ -18,6 +18,9 @@ Every profile accepts `paths` (newline-separated paths-filter globs),
 `working-directory`, `runner`, `timeout-minutes`, and per-job command overrides.
 An empty command skips that job.
 
+Manual `workflow_dispatch` runs skip the path filter and run every job: there
+is no base commit to diff against.
+
 `runner` is the label (or runner-group name) every job runs on, default
 `ubuntu-latest`. Repos with a self-hosted runner pass its label, e.g.
 `runner: self-hosted`. There is no automatic fallback: a job queued for a
