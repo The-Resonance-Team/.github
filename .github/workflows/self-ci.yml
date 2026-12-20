@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: self-ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:
@@ -21,9 +21,23 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
-      - name: Parse every workflow as YAML
+      - name: Parse every YAML file under .github
         run: |
-          ruby -e 'require "yaml"; Dir[".github/workflows/*.yml"].each { |f| YAML.load_file(f, aliases: true) || raise("empty: #{f}") }; puts "yaml ok"'
+          ruby -e 'require "yaml"; Dir[".github/**/*.yml"].sort.each { |f| YAML.load_file(f, aliases: true) || raise("empty: #{f}") }; puts "yaml ok"'
+      - name: Lint workflows with actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+        run: |
+          set -euo pipefail
+          base="https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}"
+          tmp="$(mktemp -d)"
+          curl -fsSL "$base/actionlint_${ACTIONLINT_VERSION}_checksums.txt" -o "$tmp/checksums.txt"
+          curl -fsSL "$base/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" -o "$tmp/actionlint.tar.gz"
+          (cd "$tmp" && grep ' linux_amd64.tar.gz$' checksums.txt | sha256sum -c -)
+          tar -xzf "$tmp/actionlint.tar.gz" -C "$tmp" actionlint
+          # $/ is the documented self-repository action reference; actionlint
+          # does not know it yet, so ignore only that diagnostic.
+          "$tmp/actionlint" -ignore 'specifying action "\$/' .github/workflows/*.yml
       - name: Reusable workflows never trigger themselves
         run: |
           # A workflow that declares workflow_call is shared: it must have no triggers of its own.
