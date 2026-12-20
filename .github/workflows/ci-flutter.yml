@@ -76,7 +76,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Setup Flutter
-        uses: subosito/flutter-action@v2.23.0
+        uses: subosito/flutter-action@v2.24.0
         with:
           channel: ${{ inputs.channel }}
           flutter-version: ${{ inputs.flutter-version }}
@@ -97,7 +97,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Setup Flutter
-        uses: subosito/flutter-action@v2.23.0
+        uses: subosito/flutter-action@v2.24.0
         with:
           channel: ${{ inputs.channel }}
           flutter-version: ${{ inputs.flutter-version }}
@@ -118,7 +118,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Setup Flutter
-        uses: subosito/flutter-action@v2.23.0
+        uses: subosito/flutter-action@v2.24.0
         with:
           channel: ${{ inputs.channel }}
           flutter-version: ${{ inputs.flutter-version }}

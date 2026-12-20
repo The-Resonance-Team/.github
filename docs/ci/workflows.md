@@ -90,6 +90,15 @@ jobs:
 `pull_request_target` is safe here because the workflow never checks out PR
 code: it reads the event payload and calls the API only.
 
+**Public repos:** `pull_request_target` startup-fails in public repositories
+(verified Dec 2026: vietnam-knowledge-commons fails every PR hygiene run while
+private VibeHost succeeds; a scratch repo reproduced it with a minimal inline
+workflow, started running once made private, and ran plain `pull_request`
+fine while public). Call `pr-hygiene` from `pull_request` there instead:
+title check and stale sweep work, and label/comment writes are best-effort
+because fork PRs get a read-only token. Keep `pull_request_target` for
+private repos, where fork PRs can be labelled.
+
 Both `pull_request_target` and `schedule` run the workflow as it exists on
 the **default branch**, so this file only starts working after it merges.
 

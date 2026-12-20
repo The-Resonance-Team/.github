@@ -9,7 +9,7 @@ on:
         description: Runner label for every job (e.g. self-hosted or a custom label). Defaults to a hosted runner; there is no automatic fallback if the label matches no runner.
         type: string
         default: ubuntu-latest
-      stale-days: 
+      stale-days:
         description: Days before an issue or PR is marked stale
         type: number
         default: 30
@@ -51,9 +51,12 @@ jobs:
       pull-requests: write
       issues: write
     steps:
+      # Writes are best-effort: under pull_request, fork PRs get a read-only
+      # token, so a missing label or comment must not fail the workflow.
       - name: Welcome first-time contributors
         if: ${{ github.event.pull_request.author_association == 'FIRST_TIME_CONTRIBUTOR' || github.event.pull_request.author_association == 'FIRST_TIMER' }}
         uses: actions/github-script@v9.0.0
+        continue-on-error: true
         with:
           script: |
             await github.rest.issues.createComment({
@@ -64,6 +67,7 @@ jobs:
             });
       - name: Apply size label
         uses: actions/github-script@v9.0.0
+        continue-on-error: true
         with:
           script: |
             const pr = context.payload.pull_request;
