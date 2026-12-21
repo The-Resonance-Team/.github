@@ -27,12 +27,13 @@ on:
         type: number
         default: 20
 
-permissions:
-  contents: read
-  pull-requests: read
+permissions: {}
 
 jobs:
   ci:
+    permissions:
+      contents: read
+      pull-requests: read
     uses: ./.github/workflows/_ci-node.yml
     with:
       runner: ${{ inputs.runner }}
@@ -50,8 +51,12 @@ jobs:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - name: Setup Bun
         uses: $/.github/actions/setup-bun
         with:
@@ -62,3 +67,24 @@ jobs:
       - name: Wrangler dry-run
         working-directory: ${{ inputs.working-directory }}
         run: bunx wrangler deploy --dry-run --outdir dist
+
+  # Aggregate over the whole pipeline. Named gate (not verify) because the
+  # nested _ci-node workflow already emits a "verify" check and two check runs
+  # with the same name confuse branch protection.
+  gate:
+    name: gate
+    if: always()
+    needs: [ci, wrangler-dry-run]
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    steps:
+      - name: Assert no check failed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq .
+          failed=$(echo "$RESULTS" | jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key' | paste -sd, -)
+          if [ -n "$failed" ]; then
+            echo "::error::Failed jobs: $failed"
+            exit 1
+          fi

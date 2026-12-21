@@ -8,8 +8,9 @@ checkouts, 329 workflow files (Dec 2026).
 - **Every repo**: a CI profile caller, `pr-hygiene`, `security-secret-scan` on
   push/PR, and `.github/dependabot.yml` (github-actions ecosystem).
 - **Runners**: public repos use GitHub-hosted runners (free quota for standard
-  runners); private repos pass `runner: self-hosted` to shared workflows when
-  org runners exist (the org runners carry the `sang-server` label).
+  runners); private repos pass a real fleet label to shared workflows, e.g.
+  `runner: sang-server` (the org runners all carry
+  `[self-hosted, linux, x64, sang-server]`). Never pass bare `self-hosted`.
 - **Public repo**: add `security-codeql` (JS/TS, Python, Java, Rust...) and
   `security-dependency-review` on PRs; `security-scorecard` weekly.
 - **Private repo**: CodeQL, dependency review, and code scanning need GitHub

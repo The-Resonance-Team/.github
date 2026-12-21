@@ -9,11 +9,7 @@ on:
         type: string
         default: ubuntu-latest
 
-permissions:
-  contents: read
-  security-events: write
-  id-token: write
-  actions: read
+permissions: {}
 
 jobs:
   analysis:
@@ -21,6 +17,11 @@ jobs:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+      id-token: write
+      actions: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1

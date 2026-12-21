@@ -23,8 +23,8 @@ Resonance Team repository.
    `uses:`, regenerate `.github/workflows/actions.lock` with
    `gh actions-lock` and commit both together. Never hand-edit the lockfile.
 4. **Validate before commit:** `actionlint .github/workflows/*.yml`.
-5. **Default permissions to `contents: read`** and widen per job. Every job
-   sets `timeout-minutes`.
+5. **Default permissions to `{}`** and grant per job (`contents: read` at
+   minimum). Every job sets `timeout-minutes` where GitHub allows it.
 6. **Conventional commits** (`feat:`, `fix:`, `chore:`, `docs:`).
 
 ## Agent skills

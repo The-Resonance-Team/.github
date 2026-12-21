@@ -13,11 +13,7 @@ on:
         type: string
         default: '["javascript-typescript"]'
 
-permissions:
-  contents: read
-  security-events: write
-  packages: read
-  actions: read
+permissions: {}
 
 jobs:
   analyze:
@@ -25,6 +21,11 @@ jobs:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+      packages: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -32,6 +33,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4.39.7
         with:
