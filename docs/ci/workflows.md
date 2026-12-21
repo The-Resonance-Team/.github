@@ -9,10 +9,10 @@ All paths are `.github/workflows/<name>.yml` in this repo. Call them with
 |---|---|
 | `ci-bun.yml` | Bun/TypeScript: lint, typecheck, test, optional build/e2e |
 | `ci-nextjs.yml` | Next.js on pnpm: same jobs with Next defaults |
-| `ci-workers.yml` | Cloudflare Workers on Bun: checks + Wrangler dry-run |
+| `ci-workers.yml` | Cloudflare Workers on Bun: checks + Wrangler dry-run, aggregate `gate` |
 | `ci-python.yml` | Python on uv: ruff, optional typecheck, pytest |
 | `ci-flutter.yml` | Flutter: analyze, test, optional build |
-| `ci-docs.yml` | Static docs: install, build, upload artifact |
+| `ci-docs.yml` | Static docs: install, build, upload artifact, aggregate `verify` |
 
 Every profile accepts `paths` (newline-separated paths-filter globs),
 `working-directory`, `runner`, `timeout-minutes`, and per-job command overrides.
@@ -21,11 +21,28 @@ An empty command skips that job.
 Manual `workflow_dispatch` runs skip the path filter and run every job: there
 is no base commit to diff against.
 
-`runner` is the label (or runner-group name) every job runs on, default
-`ubuntu-latest`. Repos with a self-hosted runner pass its label, e.g.
-`runner: self-hosted`. There is no automatic fallback: a job queued for a
-label no runner carries waits indefinitely, so leave the default when the
-runner is not always available.
+`runner` is the single label (or runner-group name) every job runs on, default
+`ubuntu-latest`. Repos with a self-hosted runner pass a label the fleet really
+carries - for the org fleet `runner: sang-server`
+(`[self-hosted, linux, x64, sang-server]`) or a capability label such as
+`playwright`. Never pass bare `self-hosted`: target a capability. There is no
+automatic fallback: a job queued for a label no runner carries waits
+indefinitely, so leave the default when the runner is not always available.
+
+**Public repos with self-hosted runners:** a shared workflow runs with the
+caller's `github` context, so it cannot know which repository called it and
+cannot add a repo-specific fork guard. Guard the calling job instead - a fork
+PR must never execute on a persistent runner (it can read secrets, the
+workspace and other jobs' files):
+
+```yaml
+jobs:
+  ci:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    uses: The-Resonance-Team/.github/.github/workflows/ci-bun.yml@v1
+    with:
+      runner: sang-server
+```
 
 ## Security
 

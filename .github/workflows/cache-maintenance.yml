@@ -17,8 +17,7 @@ on:
         type: boolean
         default: false
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: cache-maintenance
@@ -101,8 +100,9 @@ jobs:
   runner-caches:
     name: Clean runner build caches
     if: github.repository == 'The-Resonance-Team/.github' && github.event_name == 'workflow_dispatch' && inputs.clean_runners
-    runs-on: [self-hosted, sang-server]
+    runs-on: [self-hosted, linux, x64, sang-server]
     timeout-minutes: 10
+    permissions: {}
     steps:
       - name: Report and clean this repo's workspace caches
         run: |

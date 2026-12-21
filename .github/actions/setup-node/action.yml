@@ -29,8 +29,9 @@ runs:
 
     - name: Cache pnpm store
       uses: actions/cache@v6.1.0
+      continue-on-error: true
       with:
         path: ${{ steps.store.outputs.path }}
-        key: pnpm-${{ runner.os }}-${{ hashFiles(format('{0}/pnpm-lock.yaml', inputs.working-directory)) }}
+        key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/pnpm-lock.yaml', inputs.working-directory)) }}
         restore-keys: |
-          pnpm-${{ runner.os }}-
+          pnpm-${{ runner.os }}-${{ runner.arch }}-

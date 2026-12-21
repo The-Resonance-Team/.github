@@ -7,8 +7,7 @@ on:
   pull_request:
     branches: [main]
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: self-ci-${{ github.event.pull_request.number || github.ref }}
@@ -19,8 +18,12 @@ jobs:
     name: verify
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - name: Parse every YAML file under .github
         run: |
           ruby -e 'require "yaml"; Dir[".github/**/*.yml"].sort.each { |f| YAML.load_file(f, aliases: true) || raise("empty: #{f}") }; puts "yaml ok"'

@@ -11,11 +11,13 @@ workflow and inherit everything else.
 2. **Reusable workflows never trigger themselves.** They are
    `on: workflow_call` only. The caller owns `push`/`pull_request`,
    `schedule`, concurrency, and environment `paths:` filters.
-3. **One required check.** Every pipeline ends in an aggregate `verify` job.
-   Branch protection requires only `verify`; jobs may skip without breaking
-   the gate.
-4. **Least privilege.** Top-level `permissions: contents: read`; jobs widen
-   only what they need (`security-events: write`, `id-token: write`, ...).
+3. **One required check.** Every pipeline ends in an aggregate gate job
+   (`verify`, or `gate` where a nested workflow already emits `verify`).
+   Branch protection requires only that aggregate check; jobs may skip without
+   breaking the gate.
+4. **Least privilege.** Top-level `permissions: {}`; each job grants only
+   what it needs (`contents: read` by default, plus `pull-requests: read`,
+   `security-events: write`, `id-token: write`, ...).
 5. **Every job has a timeout.** A hung self-hosted run must not hold a runner
    for GitHub's 6-hour default.
 6. **Draft PRs skip the expensive jobs** via

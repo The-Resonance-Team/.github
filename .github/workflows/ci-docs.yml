@@ -33,9 +33,7 @@ on:
         type: number
         default: 20
 
-permissions:
-  contents: read
-  pull-requests: read
+permissions: {}
 
 jobs:
   changes:
@@ -43,6 +41,9 @@ jobs:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       app: ${{ steps.filter.outputs.app || 'true' }}
     steps:
@@ -51,6 +52,7 @@ jobs:
         uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 2
+          persist-credentials: false
       - name: Filter changed paths
         id: filter
         if: github.event_name == 'push' || github.event_name == 'pull_request'
@@ -68,8 +70,12 @@ jobs:
     if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && (inputs.paths == '' || needs.changes.outputs.app == 'true') }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - name: Setup Bun
         if: inputs.package-manager == 'bun'
         uses: $/.github/actions/setup-bun
@@ -93,3 +99,21 @@ jobs:
           name: docs-build
           path: ${{ inputs.working-directory }}/${{ inputs.output-directory }}
           if-no-files-found: error
+
+  verify:
+    name: verify
+    if: always()
+    needs: [changes, build]
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    steps:
+      - name: Assert no check failed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq .
+          failed=$(echo "$RESULTS" | jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key' | paste -sd, -)
+          if [ -n "$failed" ]; then
+            echo "::error::Failed jobs: $failed"
+            exit 1
+          fi

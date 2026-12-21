@@ -30,18 +30,21 @@ on:
       npm-token:
         required: true
 
-permissions:
-  contents: write
-  id-token: write
+permissions: {}
 
 jobs:
   release:
     name: release
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - name: Setup Node
         uses: $/.github/actions/setup-node
         with:
