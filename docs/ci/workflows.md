@@ -65,7 +65,8 @@ jobs:
 
 | Workflow | Trigger it on | Notes |
 |---|---|---|
-| `ai-review.yml` | pull_request (opened, ready_for_review, reopened), `/review` comment, workflow_dispatch | OpenCode reviews the PR on an auto-picked free model: inline comments plus one sticky summary. Draft and fork PRs are skipped. `patch: true` adds a fix commit on the PR branch |
+| `ai-review.yml` | pull_request (opened, ready_for_review, reopened), `/review` comment, workflow_dispatch | OpenCode reviews the PR on an auto-picked free model: inline comments plus one sticky summary. Draft and fork PRs are skipped |
+| `ai-review-patch.yml` | called as a second job after a review | Opt-in fix commit on the PR branch. The caller job grants `contents: write`; same-repo PRs only |
 
 The model and reasoning variant are picked at run time: free `opencode-go`
 models first (they do not draw on the shared free quota), then `opencode`
@@ -238,9 +239,21 @@ jobs:
     uses: The-Resonance-Team/.github/.github/workflows/ai-review.yml@v1
     with:
       pr-number: ${{ inputs.pr }}
-      # patch: true          # opt-in: push a fix commit after a review with findings
       # model: ${{ vars.OPENCODE_MODEL }}
       # variant: ${{ vars.OPENCODE_VARIANT }}
+    secrets: inherit
+  # Opt-in: push a fix commit for the review findings.
+  patch:
+    needs: review
+    if: needs.review.outputs.findings != '0'
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: The-Resonance-Team/.github/.github/workflows/ai-review-patch.yml@v1
+    with:
+      pr-number: ${{ needs.review.outputs.pr }}
+      model: ${{ needs.review.outputs.model }}
+      variant: ${{ needs.review.outputs.variant }}
     secrets: inherit
 ```
 

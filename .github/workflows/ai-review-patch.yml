@@ -1,0 +1,94 @@
+# ai-review-patch - opt-in fix commit for findings from ai-review.
+#
+# Callers add this as a second job with `needs:` the review job and grant it
+# `contents: write` + `pull-requests: write`. Same-repo PRs only.
+name: ai-review-patch
+
+on:
+  workflow_call:
+    inputs:
+      pr-number:
+        description: Pull request number
+        type: string
+        required: true
+      runner:
+        description: Runner label; empty auto-picks like ai-review
+        type: string
+        default: ""
+      model:
+        description: Model override (pass the review job's output to reuse its pick)
+        type: string
+        default: ""
+      variant:
+        description: Variant override
+        type: string
+        default: ""
+      timeout-minutes:
+        description: Timeout for the patch job
+        type: number
+        default: 45
+    secrets:
+      OPENCODE_API_KEY:
+        required: true
+      OPENCODE_API_KEY_2:
+        required: false
+      OPENCODE_API_KEY_3:
+        required: false
+
+permissions: {}
+
+jobs:
+  patch:
+    name: Patch
+    runs-on: ${{ inputs.runner == '' && (github.event.repository.private && fromJSON('["self-hosted","linux","x64","sang-server"]') || 'ubuntu-latest') || ((startsWith(inputs.runner,'ubuntu-') || startsWith(inputs.runner,'windows-') || startsWith(inputs.runner,'macos-')) && inputs.runner || fromJSON(format('["self-hosted","linux","x64","{0}"]', inputs.runner))) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Resolve PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr-number }}
+        run: |
+          set -uo pipefail
+          json="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")"
+          echo "head-ref=$(jq -r .head.ref <<<"$json")" >> "$GITHUB_OUTPUT"
+          if [ "$(jq -r --arg repo "$GITHUB_REPOSITORY" '.head.repo.full_name == $repo' <<<"$json")" = "true" ]; then
+            echo "same-repo=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "same-repo=false" >> "$GITHUB_OUTPUT"
+            echo "Fork PRs are not patched." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Check out the PR branch
+        if: steps.pr.outputs.same-repo == 'true'
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ steps.pr.outputs.head-ref }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Download report
+        if: steps.pr.outputs.same-repo == 'true'
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: opencode-review-report
+          path: ${{ runner.temp }}
+
+      - name: Fix findings and push
+        if: steps.pr.outputs.same-repo == 'true'
+        uses: $/.github/actions/opencode-review
+        with:
+          pr-number: ${{ inputs.pr-number }}
+          mode: patch
+          report-path: ${{ runner.temp }}/report.md
+          model: ${{ inputs.model }}
+          variant: ${{ inputs.variant }}
+          post: "false"
+          github-token: ${{ github.token }}
+          api-keys: |
+            ${{ secrets.OPENCODE_API_KEY }}
+            ${{ secrets.OPENCODE_API_KEY_2 }}
+            ${{ secrets.OPENCODE_API_KEY_3 }}
