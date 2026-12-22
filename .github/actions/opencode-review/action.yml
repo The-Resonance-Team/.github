@@ -165,6 +165,11 @@ runs:
           echo "::error::could not pick a model: ${last_err:-no API key}"
           exit 1
         fi
+        # Non-fatal picker warnings (for example a failed Go probe) are
+        # written to stderr; surface them even though the pick succeeded.
+        if [ -s "${err_file:-/dev/null}" ]; then
+          cat "$err_file" >&2
+        fi
         printf '%s\n' "$picked" >> "$GITHUB_OUTPUT"
         printf '%s\n' "$picked"
 

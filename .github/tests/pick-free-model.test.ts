@@ -1,9 +1,10 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 
 import {
   freeCandidates,
   formatPicks,
   goSubscriptionActive,
+  goSubscriptionActiveOrWarn,
   pickModel,
   selectFreeModel,
   selectFreeModels,
@@ -343,6 +344,36 @@ test("a Go usage probe fails closed on an unauthorized key", async () => {
   await expect(
     goSubscriptionActive("key", async () => new Response("{}", { status: 401 }))
   ).rejects.toThrow("HTTP 401");
+});
+
+test("a failed Go probe warns and falls back to the free catalog", async () => {
+  const messages: string[] = [];
+  const spy = spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+    messages.push(args.map(String).join(" "));
+  });
+  try {
+    expect(
+      await goSubscriptionActiveOrWarn(
+        "key",
+        async () => new Response("{}", { status: 500 })
+      )
+    ).toBe(false);
+    expect(
+      await goSubscriptionActiveOrWarn("key", async () => Response.json({}))
+    ).toBe(true);
+  } finally {
+    spy.mockRestore();
+  }
+  expect(messages.join("\n")).toContain("HTTP 500");
+});
+
+test("a 403 without the Go subscription message still reports its status", async () => {
+  await expect(
+    goSubscriptionActive(
+      "key",
+      async () => new Response("forbidden", { status: 403 })
+    )
+  ).rejects.toThrow("HTTP 403");
 });
 
 test("a paid Go model is never picked, only a zero-price one", () => {
