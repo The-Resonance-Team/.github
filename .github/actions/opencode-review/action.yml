@@ -42,7 +42,7 @@ inputs:
     default: https://opencode.ai/install
   installer-sha256:
     description: Expected SHA-256 of the installer; bump by hand after reading upstream's diff
-    default: 63662e2a1afe320ec3eda1a52b3ce9dad20af7fe6eb8a5779da8eb3878298f5e
+    default: 46db1938207f40fa82c49e5c3ea55e774e3fc684eda4f0567a3e8b4ee036397b
 
 outputs:
   model:
