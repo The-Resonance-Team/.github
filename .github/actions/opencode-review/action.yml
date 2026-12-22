@@ -1,7 +1,7 @@
 name: OpenCode review
 description: >-
   Install OpenCode, pick a free model and reasoning variant, run a PR review
-  with API-key rotation, and optionally post the report or patch the PR.
+  with API-key rotation, or patch the PR from an existing report.
 
 inputs:
   pr-number:
@@ -37,17 +37,14 @@ inputs:
   diff-lines:
     description: Changed line count for the variant pick; queried from the PR when empty
     default: ""
-  post:
-    description: Post the report as inline comments plus a sticky summary comment
-    default: "false"
-  max-inline:
-    description: Maximum inline comments to post
-    default: "30"
   github-token:
-    description: Token for reading the PR and, with post, writing comments
+    description: Token for reading the PR
     default: ${{ github.token }}
   report-path:
     description: Existing review report to fix in patch mode
+    default: ""
+  push-ref:
+    description: Branch the patch commit is pushed to; defaults to the checked-out branch
     default: ""
   prompt-extra:
     description: Extra instructions appended to the built-in prompt
@@ -61,11 +58,11 @@ inputs:
 
 outputs:
   model:
-    description: Chosen model reference
-    value: ${{ steps.pick.outputs.model }}
+    description: Model that actually ran (first candidate that succeeded)
+    value: ${{ steps.run.outputs.model }}
   variant:
-    description: Chosen reasoning variant (empty when the model has none)
-    value: ${{ steps.pick.outputs.variant }}
+    description: Reasoning variant of the model that ran (empty when it has none)
+    value: ${{ steps.run.outputs.variant }}
   report-path:
     description: Where the markdown report was written
     value: ${{ steps.run.outputs.report }}
@@ -274,16 +271,19 @@ runs:
           candidates="$MODEL"
           if [ -n "${VARIANT:-}" ]; then candidates="$MODEL#$VARIANT"; fi
         fi
-        # A free model can still be refused at inference time (training policy,
-        # Go-only routing, exhausted quota). Fall through to the next candidate
-        # for those and stop on anything else. Each candidate rotates through
-        # every API key first, as before.
+        # A free model can still be refused at inference time. A model-level
+        # refusal (training policy, Go-only routing) means this candidate can
+        # never run here: move to the next candidate at once instead of
+        # rotating every API key. Auth/quota/rate-limit errors rotate the key,
+        # and anything else stops the loop. The attempt cap is shared.
         max_attempts=12
         attempt=0
         ok=0
         stopped=0
         last_err=""
         last_ref=""
+        winner_model=""
+        winner_variant=""
         while IFS= read -r candidate; do
           [ -n "$candidate" ] || continue
           [ "$ok" -eq 1 ] && break
@@ -305,12 +305,22 @@ runs:
             if [ "$rc" -eq 0 ]; then
               cp "$out" "$RUNNER_TEMP/report.md"
               ok=1
+              winner_model="${candidate%%#*}"
+              case "$candidate" in
+                *"#"*) winner_variant="${candidate#*#}" ;;
+              esac
               break
             fi
             last_err="$err"
             last_ref="$candidate"
-            if grep -qiE '(trains? on (request|your) data|switch to an opencode go model|401|402|403|429|quota|rate limit|rate-limit|insufficient|unauthorized|subscription)' "$err" "$out"; then
-              echo "::warning::attempt $attempt ($candidate) was refused; trying the next key or candidate"
+            # Classify from stderr only: stdout is the model's own report and
+            # can contain review text that looks like an HTTP status.
+            if grep -qiE '(trains? on (request|your) data|training policy|switch to an opencode go model)' "$err"; then
+              echo "::warning::attempt $attempt ($candidate) was refused at the model level; trying the next candidate"
+              break
+            fi
+            if grep -qiE '(HTTP 40[123]|rate[ _-]?limit|quota|unauthorized|insufficient|too many requests)' "$err"; then
+              echo "::warning::attempt $attempt ($candidate) hit a key limit; trying the next key"
               continue
             fi
             echo "::error::attempt $attempt ($candidate) failed with a non-retryable error"
@@ -326,24 +336,15 @@ runs:
         findings="$(bun "$ACTION_PATH/../../scripts/post-review.ts" --count-only "$RUNNER_TEMP/report.md")"
         echo "report=$RUNNER_TEMP/report.md" >> "$GITHUB_OUTPUT"
         echo "findings=${findings:-0}" >> "$GITHUB_OUTPUT"
-
-    - name: Post review
-      if: inputs.post == 'true'
-      shell: bash
-      env:
-        GH_TOKEN: ${{ inputs.github-token }}
-        PR: ${{ inputs.pr-number }}
-        MAX_INLINE: ${{ inputs.max-inline }}
-        MODEL: ${{ steps.pick.outputs.model }}
-        VARIANT: ${{ steps.pick.outputs.variant }}
-      run: |
-        bun "${{ github.action_path }}/../../scripts/post-review.ts" --report "${{ steps.run.outputs.report }}"
+        echo "model=$winner_model" >> "$GITHUB_OUTPUT"
+        echo "variant=$winner_variant" >> "$GITHUB_OUTPUT"
 
     - name: Commit and push patch
       if: inputs.mode == 'patch'
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
+        PUSH_REF: ${{ inputs.push-ref }}
       run: |
         set -euo pipefail
         git config user.name "github-actions[bot]"
@@ -357,5 +358,9 @@ runs:
           -m "OpenCode-Review: ${{ github.server_url }}/${{ github.repository }}/pull/${{ inputs.pr-number }}"
         # A helper, not a persisted token: .git/config stays clean on shared runners.
         git config --local credential.helper '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
-        branch="$(git rev-parse --abbrev-ref HEAD)"
+        branch="${PUSH_REF:-$(git rev-parse --abbrev-ref HEAD)}"
+        if [ "$branch" = "HEAD" ]; then
+          echo "::error::detached HEAD and no push-ref; check out a branch or pass push-ref"
+          exit 1
+        fi
         git push origin "HEAD:$branch"
