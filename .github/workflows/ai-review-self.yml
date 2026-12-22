@@ -22,4 +22,7 @@ jobs:
     uses: ./.github/workflows/ai-review.yml
     with:
       pr-number: ${{ inputs.pr }}
-    secrets: inherit
+    secrets:
+      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+      OPENCODE_API_KEY_2: ${{ secrets.OPENCODE_API_KEY_2 }}
+      OPENCODE_API_KEY_3: ${{ secrets.OPENCODE_API_KEY_3 }}

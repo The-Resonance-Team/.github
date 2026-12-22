@@ -241,7 +241,10 @@ jobs:
       pr-number: ${{ inputs.pr }}
       # model: ${{ vars.OPENCODE_MODEL }}
       # variant: ${{ vars.OPENCODE_VARIANT }}
-    secrets: inherit
+    secrets:
+      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+      OPENCODE_API_KEY_2: ${{ secrets.OPENCODE_API_KEY_2 }}
+      OPENCODE_API_KEY_3: ${{ secrets.OPENCODE_API_KEY_3 }}
   # Opt-in: push a fix commit for the review findings.
   patch:
     needs: review
@@ -254,11 +257,14 @@ jobs:
       pr-number: ${{ needs.review.outputs.pr }}
       model: ${{ needs.review.outputs.model }}
       variant: ${{ needs.review.outputs.variant }}
-    secrets: inherit
+    secrets:
+      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+      OPENCODE_API_KEY_2: ${{ secrets.OPENCODE_API_KEY_2 }}
+      OPENCODE_API_KEY_3: ${{ secrets.OPENCODE_API_KEY_3 }}
 ```
 
-`secrets: inherit` passes the org-level `OPENCODE_API_KEY` (and optional
-`OPENCODE_API_KEY_2`/`_3` for rotation). Comment-triggered runs use the
+Pass the secrets explicitly (org-level `OPENCODE_API_KEY`, plus optional
+`OPENCODE_API_KEY_2`/`_3` for rotation) - the shared rule forbids `secrets: inherit`. Comment-triggered runs use the
 workflow file on the default branch, and `/review` is authorized by the
 commenter's real repository permission. A patch commit is pushed with
 `GITHUB_TOKEN`, so it does not start new workflow runs - rerun CI manually
