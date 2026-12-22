@@ -353,6 +353,8 @@ export function pickModel(catalog: Catalog, override?: string): string | null {
 /**
  * True when the console key's workspace has an active Go subscription.
  * A key Go does not cover returns false so the free catalog pick still runs.
+ * A probe that cannot answer throws with the HTTP status; callers that must
+ * keep going use goSubscriptionActiveOrWarn instead.
  */
 export async function goSubscriptionActive(
   apiKey: string,
@@ -366,14 +368,34 @@ export async function goSubscriptionActive(
     return true;
   }
   if (response.status === 403) {
-    const body = (await response.json()) as {
-      error?: { message?: string };
-    };
-    if (body.error?.message?.includes("OpenCode Go subscription required")) {
+    // A non-JSON 403 body must still report its status, not a parse error.
+    const body = (await response.json().catch(() => undefined)) as
+      | { error?: { message?: string } }
+      | undefined;
+    if (body?.error?.message?.includes("OpenCode Go subscription required")) {
       return false;
     }
   }
   throw new Error(`Go usage probe failed: HTTP ${response.status}`);
+}
+
+/**
+ * Go activity for routing only: a failed probe warns and counts as inactive
+ * so the free catalog candidates are still returned. The Go path itself is
+ * unchanged when the probe succeeds.
+ */
+export async function goSubscriptionActiveOrWarn(
+  apiKey: string,
+  fetchImpl: FetchLike = fetch
+): Promise<boolean> {
+  try {
+    return await goSubscriptionActive(apiKey, fetchImpl);
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Go usage probe failed";
+    console.error(`::warning::${message}; falling back to the free catalog`);
+    return false;
+  }
 }
 
 async function readJson<T>(url: string, fetchImpl: FetchLike): Promise<T> {
@@ -406,7 +428,7 @@ if (import.meta.main) {
           variant: selectVariant(efforts, diffLines, overrideVariant),
         },
       ];
-    } else if (apiKey && (await goSubscriptionActive(apiKey))) {
+    } else if (apiKey && (await goSubscriptionActiveOrWarn(apiKey))) {
       const list = await readJson<GoModelList>(GO_MODELS_URL, fetch);
       const goModel = selectGoModel(list.data ?? []);
       const goEntry = goModel
