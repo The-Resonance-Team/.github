@@ -1,0 +1,38 @@
+name: Post OpenCode review
+description: Post a review report as inline comments plus one sticky summary comment.
+
+inputs:
+  pr-number:
+    description: Pull request number
+    required: true
+  report-path:
+    description: Markdown report produced by the opencode-review action
+    required: true
+  max-inline:
+    description: Maximum inline comments
+    default: "30"
+  model:
+    description: Model reference, for the summary footer
+    default: ""
+  variant:
+    description: Reasoning variant, for the summary footer
+    default: ""
+  github-token:
+    description: Token with pull-requests and issues write
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Bun
+      uses: oven-sh/setup-bun@v2.2.0
+
+    - name: Post inline comments and summary
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR: ${{ inputs.pr-number }}
+        MAX_INLINE: ${{ inputs.max-inline }}
+        MODEL: ${{ inputs.model }}
+        VARIANT: ${{ inputs.variant }}
+      run: bun "${{ github.action_path }}/../../scripts/post-review.ts" --report "${{ inputs.report-path }}"
