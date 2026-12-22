@@ -61,6 +61,24 @@ jobs:
 | `release-npm.yml` | push tags `v*` | Tag must equal `v` + package.json version; publishes with provenance and creates the GitHub release |
 | `deploy-workers.yml` | push main or dispatch | Runs in the caller's `environment`; needs Cloudflare secrets |
 
+## AI review
+
+| Workflow | Trigger it on | Notes |
+|---|---|---|
+| `ai-review.yml` | pull_request (opened, ready_for_review, reopened), `/review` comment, workflow_dispatch | OpenCode reviews the PR on an auto-picked free model: inline comments plus one sticky summary. Draft and fork PRs are skipped. `patch: true` adds a fix commit on the PR branch |
+
+The model and reasoning variant are picked at run time: free `opencode-go`
+models first (they do not draw on the shared free quota), then `opencode`
+free models; the variant follows the diff size and is clamped to what the
+model supports. Override with the `model`/`variant` inputs, e.g.
+`model: ${{ vars.OPENCODE_MODEL }}`.
+
+The review job gets the model key but read-only permissions, the post job
+gets write permissions but no model key, and only the opt-in patch job
+pushes. The runner is automatic: public repos run on the free GitHub-hosted
+runner (`ubuntu-latest`), private repos on the X64 hub runner
+(`[self-hosted, linux, x64, sang-server]`) unless `runner` is passed.
+
 ## Caller snippets
 
 ### CI
@@ -196,3 +214,39 @@ jobs:
       environment: production
     secrets: inherit
 ```
+
+### AI review
+
+```yaml
+name: AI review
+on:
+  pull_request:
+    types: [opened, ready_for_review, reopened]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: PR number
+        required: true
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+jobs:
+  review:
+    uses: The-Resonance-Team/.github/.github/workflows/ai-review.yml@v1
+    with:
+      pr-number: ${{ inputs.pr }}
+      # patch: true          # opt-in: push a fix commit after a review with findings
+      # model: ${{ vars.OPENCODE_MODEL }}
+      # variant: ${{ vars.OPENCODE_VARIANT }}
+    secrets: inherit
+```
+
+`secrets: inherit` passes the org-level `OPENCODE_API_KEY` (and optional
+`OPENCODE_API_KEY_2`/`_3` for rotation). Comment-triggered runs use the
+workflow file on the default branch, and `/review` is authorized by the
+commenter's real repository permission. A patch commit is pushed with
+`GITHUB_TOKEN`, so it does not start new workflow runs - rerun CI manually
+if the repo requires it.

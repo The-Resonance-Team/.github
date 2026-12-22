@@ -56,6 +56,13 @@ jobs:
             fi
           done
           echo "workflow_call purity ok"
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2.2.0
+        with:
+          # Hosted runner, single job: no shared binary to race with.
+          bun-version: 1.5.0
+      - name: Unit-test the model picker
+        run: bun test ./.github/tests/
       - name: Verify the actions lockfile
         env:
           GH_TOKEN: ${{ github.token }}
