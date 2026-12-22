@@ -11,6 +11,10 @@ on:
         description: Pull request number
         type: string
         required: true
+      head-sha:
+        description: Commit the review ran against; empty falls back to the branch head
+        type: string
+        default: ""
       runner:
         description: Runner label; empty auto-picks like ai-review
         type: string
@@ -63,11 +67,11 @@ jobs:
             echo "Fork PRs are not patched." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Check out the PR branch
+      - name: Check out the reviewed commit
         if: steps.pr.outputs.same-repo == 'true'
         uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ steps.pr.outputs.head-ref }}
+          ref: ${{ inputs.head-sha || steps.pr.outputs.head-ref }}
           persist-credentials: false
           fetch-depth: 0
 
@@ -87,7 +91,7 @@ jobs:
           report-path: ${{ runner.temp }}/report.md
           model: ${{ inputs.model }}
           variant: ${{ inputs.variant }}
-          post: "false"
+          push-ref: ${{ steps.pr.outputs.head-ref }}
           github-token: ${{ github.token }}
           api-keys: |
             ${{ secrets.OPENCODE_API_KEY }}

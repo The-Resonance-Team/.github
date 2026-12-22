@@ -36,8 +36,14 @@ on:
         description: Extra instructions appended to the review prompt
         type: string
         default: ""
+      patch:
+        description: >-
+          Deprecated and ignored: the fix commit moved to ai-review-patch.yml.
+          A true value only writes a warning, so existing callers keep working.
+        type: boolean
+        default: false
       timeout-minutes:
-        description: Timeout for the review and patch jobs
+        description: Timeout for the review job
         type: number
         default: 45
     secrets:
@@ -119,6 +125,11 @@ jobs:
             echo "base-sha=$(jq -r .base.sha <<<"$json")"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Deprecated patch input
+        if: inputs.patch
+        run: |
+          echo "::warning::ai-review's patch input is deprecated and does nothing; call ai-review-patch.yml as a second job instead"
+
       - name: Check out the base branch
         if: steps.gate.outputs.run == 'true'
         uses: actions/checkout@v7.0.1
@@ -135,7 +146,6 @@ jobs:
           pr-number: ${{ steps.gate.outputs.pr }}
           model: ${{ inputs.model }}
           variant: ${{ inputs.variant }}
-          post: "false"
           prompt-extra: ${{ inputs.prompt-extra }}
           github-token: ${{ github.token }}
           api-keys: |

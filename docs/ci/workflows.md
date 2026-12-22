@@ -66,7 +66,7 @@ jobs:
 | Workflow | Trigger it on | Notes |
 |---|---|---|
 | `ai-review.yml` | pull_request (opened, ready_for_review, reopened), `/review` comment, workflow_dispatch | OpenCode reviews the PR on an auto-picked free model: inline comments plus one sticky summary. Draft and fork PRs are skipped |
-| `ai-review-patch.yml` | called as a second job after a review | Opt-in fix commit on the PR branch. The caller job grants `contents: write`; same-repo PRs only |
+| `ai-review-patch.yml` | called as a second job after a review | Opt-in fix commit on the reviewed commit, pushed to the PR branch. The caller job grants `contents: write`; same-repo PRs only |
 
 The model and reasoning variant are picked at run time: free `opencode-go`
 models first (they do not draw on the shared free quota), then `opencode`
@@ -76,7 +76,9 @@ model supports. Override with the `model`/`variant` inputs, e.g.
 
 The review job gets the model key but read-only permissions, the post job
 gets write permissions but no model key, and only the opt-in patch job
-pushes. The runner is automatic: public repos run on the free GitHub-hosted
+pushes. `ai-review.yml`'s old `patch` input is deprecated: it only writes a
+warning. Call `ai-review-patch.yml` as a second job instead (snippet below).
+The runner is automatic: public repos run on the free GitHub-hosted
 runner (`ubuntu-latest`), private repos on the X64 hub runner
 (`[self-hosted, linux, x64, sang-server]`) unless `runner` is passed.
 
@@ -213,7 +215,9 @@ jobs:
     uses: The-Resonance-Team/.github/.github/workflows/deploy-workers.yml@v1
     with:
       environment: production
-    secrets: inherit
+    secrets:
+      cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      cloudflare-account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 ```
 
 ### AI review
@@ -259,6 +263,7 @@ jobs:
     uses: The-Resonance-Team/.github/.github/workflows/ai-review-patch.yml@v1
     with:
       pr-number: ${{ needs.review.outputs.pr }}
+      head-sha: ${{ needs.review.outputs.head-sha }}
       model: ${{ needs.review.outputs.model }}
       variant: ${{ needs.review.outputs.variant }}
     secrets:
@@ -268,7 +273,8 @@ jobs:
 ```
 
 Pass the secrets explicitly (org-level `OPENCODE_API_KEY`, plus optional
-`OPENCODE_API_KEY_2`/`_3` for rotation) - the shared rule forbids `secrets: inherit`.
+`OPENCODE_API_KEY_2`/`_3` for rotation) rather than `secrets: inherit`, which
+forwards every secret the caller can see to the called workflow.
 When no key is passed (private repos on the Free plan cannot read org secrets),
 the action fetches `OPENCODE_API_KEY` from Infisical through GitHub OIDC, which
 needs `id-token: write` in the caller. Comment-triggered runs use the
