@@ -316,15 +316,24 @@ if (import.meta.main) {
     } else if (apiKey && (await goSubscriptionActive(apiKey))) {
       const list = await readJson<GoModelList>(GO_MODELS_URL, fetch);
       const model = selectGoModel(list.data ?? []);
-      if (!model) {
-        console.error("::error::no usable OpenCode Go model");
-        process.exit(1);
+      if (model) {
+        const entry = (list.data ?? []).find((m) => model === `opencode-go/${m.id}`);
+        write(
+          model,
+          selectVariant(entry?.capabilities?.reasoning?.effort, diffLines, overrideVariant)
+        );
+      } else {
+        // Go is active but every Go model is paid: never spend, keep the
+        // free catalog pick (preferring opencode-go) and let it fail loudly
+        // if the CLI refuses a free model.
+        const catalog = await readJson<Catalog>(CATALOG_URL, fetch);
+        const free = pickModel(catalog);
+        if (!free) {
+          console.error("::error::no free model available (Go active, no zero-price Go model)");
+          process.exit(1);
+        }
+        write(free, selectVariant(catalogEfforts(catalog, free), diffLines, overrideVariant));
       }
-      const entry = (list.data ?? []).find((m) => model === `opencode-go/${m.id}`);
-      write(
-        model,
-        selectVariant(entry?.capabilities?.reasoning?.effort, diffLines, overrideVariant)
-      );
     } else {
       const catalog = await readJson<Catalog>(CATALOG_URL, fetch);
       const model = pickModel(catalog);
