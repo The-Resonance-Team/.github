@@ -196,7 +196,7 @@ runs:
       run: |
         set -uo pipefail
         ref="$MODEL"
-        [ -n "$VARIANT" ] && ref="$MODEL#$VARIANT"
+        if [ -n "$VARIANT" ]; then ref="$MODEL#$VARIANT"; fi
         attempt=0
         ok=0
         err="$RUNNER_TEMP/opencode-0.log"
@@ -205,10 +205,10 @@ runs:
           attempt=$((attempt + 1))
           out="$RUNNER_TEMP/report-$attempt.md"
           err="$RUNNER_TEMP/opencode-$attempt.log"
+          rc=0
           HOME="$HOME_ISOLATED" OPENCODE_API_KEY="$key" \
             opencode run --auto --archived --title "OpenCode review PR #$PR" \
-            --model "$ref" "$(cat "$PROMPT_PATH")" > "$out" 2> "$err"
-          rc=$?
+            --model "$ref" "$(cat "$PROMPT_PATH")" > "$out" 2> "$err" || rc=$?
           if [ $rc -eq 0 ]; then
             cp "$out" "$RUNNER_TEMP/report.md"
             ok=1
