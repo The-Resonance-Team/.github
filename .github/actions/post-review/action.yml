@@ -1,5 +1,5 @@
 name: Post OpenCode review
-description: Post a review report as inline comments plus one sticky summary comment.
+description: Post a review report as one batched review event plus a sticky summary comment.
 
 inputs:
   pr-number:
@@ -27,7 +27,7 @@ runs:
     - name: Set up Bun
       uses: oven-sh/setup-bun@v2.2.0
 
-    - name: Post inline comments and summary
+    - name: Post review and summary
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
