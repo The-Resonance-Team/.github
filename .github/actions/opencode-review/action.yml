@@ -254,40 +254,68 @@ runs:
         ACTION_PATH: ${{ github.action_path }}
         MODEL: ${{ steps.pick.outputs.model }}
         VARIANT: ${{ steps.pick.outputs.variant }}
+        CANDIDATES: ${{ steps.pick.outputs.candidates }}
         PROMPT_PATH: ${{ steps.prompt.outputs.path }}
         HOME_ISOLATED: ${{ runner.temp }}/opencode-home
         PR: ${{ inputs.pr-number }}
         GH_TOKEN: ${{ inputs.github-token }}
       run: |
         set -uo pipefail
-        ref="$MODEL"
-        if [ -n "$VARIANT" ]; then ref="$MODEL#$VARIANT"; fi
+        # The picker joins candidates with %0A because one $GITHUB_OUTPUT value
+        # cannot hold newlines; decode it (the runner may already have done so)
+        # and drop blank entries.
+        candidates="$(printf '%s' "${CANDIDATES:-}" | sed 's/%0A/\n/g')"
+        if [ -z "$candidates" ]; then
+          candidates="$MODEL"
+          if [ -n "${VARIANT:-}" ]; then candidates="$MODEL#$VARIANT"; fi
+        fi
+        # A free model can still be refused at inference time (training policy,
+        # Go-only routing, exhausted quota). Fall through to the next candidate
+        # for those and stop on anything else. Each candidate rotates through
+        # every API key first, as before.
+        max_attempts=12
         attempt=0
         ok=0
-        err="$RUNNER_TEMP/opencode-0.log"
-        while IFS= read -r key; do
-          [ -n "$key" ] || continue
-          attempt=$((attempt + 1))
-          out="$RUNNER_TEMP/report-$attempt.md"
-          err="$RUNNER_TEMP/opencode-$attempt.log"
-          rc=0
-          HOME="$HOME_ISOLATED" OPENCODE_API_KEY="$key" \
-            opencode run --auto --archived --title "OpenCode review PR #$PR" \
-            --model "$ref" "$(cat "$PROMPT_PATH")" > "$out" 2> "$err" || rc=$?
-          if [ $rc -eq 0 ]; then
-            cp "$out" "$RUNNER_TEMP/report.md"
-            ok=1
+        stopped=0
+        last_err=""
+        last_ref=""
+        while IFS= read -r candidate; do
+          [ -n "$candidate" ] || continue
+          [ "$ok" -eq 1 ] && break
+          [ "$stopped" -eq 1 ] && break
+          [ "$attempt" -ge "$max_attempts" ] && break
+          key_index=0
+          while IFS= read -r key; do
+            [ -n "$key" ] || continue
+            [ "$attempt" -ge "$max_attempts" ] && break
+            attempt=$((attempt + 1))
+            key_index=$((key_index + 1))
+            out="$RUNNER_TEMP/report-$attempt.md"
+            err="$RUNNER_TEMP/opencode-$attempt.log"
+            echo "attempt $attempt: $candidate (API key $key_index)"
+            rc=0
+            HOME="$HOME_ISOLATED" OPENCODE_API_KEY="$key" \
+              opencode run --auto --archived --title "OpenCode review PR #$PR" \
+              --model "$candidate" "$(cat "$PROMPT_PATH")" > "$out" 2> "$err" || rc=$?
+            if [ "$rc" -eq 0 ]; then
+              cp "$out" "$RUNNER_TEMP/report.md"
+              ok=1
+              break
+            fi
+            last_err="$err"
+            last_ref="$candidate"
+            if grep -qiE '(trains? on (request|your) data|switch to an opencode go model|401|402|403|429|quota|rate limit|rate-limit|insufficient|unauthorized|subscription)' "$err" "$out"; then
+              echo "::warning::attempt $attempt ($candidate) was refused; trying the next key or candidate"
+              continue
+            fi
+            echo "::error::attempt $attempt ($candidate) failed with a non-retryable error"
+            stopped=1
             break
-          fi
-          if grep -qiE '(401|402|403|429|quota|rate limit|insufficient|unauthorized|subscription)' "$err" "$out"; then
-            echo "::warning::attempt $attempt hit an auth/quota error; trying the next key"
-            continue
-          fi
-          break
-        done < "$RUNNER_TEMP/api-keys.txt"
+          done < "$RUNNER_TEMP/api-keys.txt"
+        done <<< "$candidates"
         if [ "$ok" -ne 1 ]; then
-          echo "::error::OpenCode run failed (attempts: $attempt)"
-          tail -40 "$err" || true
+          echo "::error::OpenCode run failed (attempts: $attempt, last: ${last_ref:-none})"
+          tail -40 "${last_err:-/dev/null}" || true
           exit 1
         fi
         findings="$(bun "$ACTION_PATH/../../scripts/post-review.ts" --count-only "$RUNNER_TEMP/report.md")"

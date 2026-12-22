@@ -7,12 +7,18 @@
  * the OpenCode catalog (models.dev) stays the source of truth: a model is
  * free when its input price is zero. `opencode-go` free models are preferred
  * over `opencode` ones because the latter draw on the shared free quota.
- * Only models
- * that declare tool calling qualify: the agent needs the edit and shell tools.
+ * Only models that declare tool calling qualify: the agent needs the edit
+ * and shell tools.
+ *
+ * The pick is a ranked list, not a single model: a free model can still be
+ * refused at inference time (training policy, Go-only routing, exhausted
+ * quota), so the action falls through to the next candidate. `candidates` is
+ * a %0A-escaped list of `provider/model[#variant]`, capped at MAX_CANDIDATES.
  *
  * OPENCODE_MODEL / OPENCODE_VARIANT override the pick, and OPENCODE_DIFF_LINES
- * sizes the variant. Prints `model=provider/model` and `variant=<effort>` on
- * stdout so the workflow can append them to $GITHUB_OUTPUT.
+ * sizes the variant. Prints `model=provider/model`, `variant=<effort>` and
+ * `candidates=<list>` on stdout so the workflow can append them to
+ * $GITHUB_OUTPUT.
  */
 
 const CATALOG_URL = "https://models.dev/api.json";
@@ -28,6 +34,9 @@ const PROVIDER_ORDER = ["opencode-go", "opencode"] as const;
  * https://opencode.ai/docs/console/go/
  */
 const GLOBAL_REGION_FAMILIES = ["deepseek", "longcat"] as const;
+
+/** Upper bound on the candidate list handed to the action. */
+export const MAX_CANDIDATES = 10;
 
 const ACTIVE = 0;
 const BETA = 1;
@@ -72,6 +81,12 @@ export interface GoModel {
 
 export interface GoModelList {
   data?: GoModel[];
+}
+
+/** One model the action may run, with the effort picked for it. */
+export interface Candidate {
+  ref: string;
+  variant?: string;
 }
 
 type FetchLike = (
@@ -137,8 +152,18 @@ function supportsVariant(model: GoModel, variant: string | undefined): boolean {
   return !values || values.includes(effort);
 }
 
-/** Newest active free tool-capable model of the two OpenCode providers. */
-export function selectFreeModel(catalog: Catalog): string | null {
+function modelEfforts(model: CatalogModel): string[] | undefined {
+  return model.reasoning_options?.find((o) => o.type === "effort")?.values;
+}
+
+/**
+ * Every eligible free model, best first: active before beta, opencode-go
+ * before opencode, newest release first, then id. Duplicate references (a
+ * catalog key and another model's id can collide) are kept once.
+ */
+function rankedFreeModels(
+  catalog: Catalog
+): { ref: string; model: CatalogModel }[] {
   const candidates: { ref: string; model: CatalogModel }[] = [];
   for (const [providerID, provider] of Object.entries(catalog)) {
     if (providerRank(providerID) === PROVIDER_ORDER.length) {
@@ -168,7 +193,74 @@ export function selectFreeModel(catalog: Catalog): string | null {
       releaseTime(b.model) - releaseTime(a.model) ||
       a.ref.localeCompare(b.ref)
   );
-  return candidates[0]?.ref ?? null;
+  const seen = new Set<string>();
+  return candidates.filter(({ ref }) => {
+    if (seen.has(ref)) {
+      return false;
+    }
+    seen.add(ref);
+    return true;
+  });
+}
+
+/** Ordered free model references; the first one is the default pick. */
+export function selectFreeModels(catalog: Catalog): string[] {
+  return rankedFreeModels(catalog).map(({ ref }) => ref);
+}
+
+/** Newest active free tool-capable model of the two OpenCode providers. */
+export function selectFreeModel(catalog: Catalog): string | null {
+  return selectFreeModels(catalog)[0] ?? null;
+}
+
+/** Free models with the variant each one supports at this diff size. */
+export function freeCandidates(
+  catalog: Catalog,
+  diffLines: number,
+  overrideVariant?: string
+): Candidate[] {
+  return rankedFreeModels(catalog).map(({ ref, model }) => ({
+    ref,
+    variant: selectVariant(modelEfforts(model), diffLines, overrideVariant),
+  }));
+}
+
+/** Drop repeated refs, keeping the first (best-ranked) occurrence. */
+export function dedupeCandidates(candidates: Candidate[]): Candidate[] {
+  const seen = new Set<string>();
+  return candidates.filter(({ ref }) => {
+    if (seen.has(ref)) {
+      return false;
+    }
+    seen.add(ref);
+    return true;
+  });
+}
+
+/**
+ * Render the $GITHUB_OUTPUT block: the first candidate stays in the old
+ * `model`/`variant` fields, and every candidate also goes into the
+ * %0A-escaped `candidates` list (newlines cannot travel in a single output).
+ */
+export function formatPicks(
+  candidates: Candidate[],
+  limit = MAX_CANDIDATES
+): string {
+  const capped = candidates.slice(0, limit);
+  const first = capped[0];
+  if (!first) {
+    return "";
+  }
+  const lines = [`model=${first.ref}`];
+  if (first.variant) {
+    lines.push(`variant=${first.variant}`);
+  }
+  lines.push(
+    `candidates=${capped
+      .map((c) => (c.variant ? `${c.ref}#${c.variant}` : c.ref))
+      .join("%0A")}`
+  );
+  return `${lines.join("\n")}\n`;
 }
 
 /**
@@ -249,7 +341,7 @@ export function selectVariant(
 function catalogEfforts(catalog: Catalog, ref: string): string[] | undefined {
   const [providerID, ...rest] = ref.split("/");
   const model = catalog[providerID ?? ""]?.models?.[rest.join("/")];
-  return model?.reasoning_options?.find((o) => o.type === "effort")?.values;
+  return model ? modelEfforts(model) : undefined;
 }
 
 /** OPENCODE_MODEL when set, otherwise the automatic free pick. */
@@ -300,49 +392,59 @@ if (import.meta.main) {
   const rawLines = Number(process.env.OPENCODE_DIFF_LINES ?? "0");
   const diffLines = Number.isFinite(rawLines) ? rawLines : 0;
 
-  const write = (model: string, variant?: string) => {
-    process.stdout.write(`model=${model}\n`);
-    if (variant) process.stdout.write(`variant=${variant}\n`);
-  };
-
   try {
     const apiKey = process.env.OPENCODE_API_KEY?.trim();
+    let candidates: Candidate[];
     if (overrideModel) {
       const catalog = await readJson<Catalog>(CATALOG_URL, fetch).catch(
         () => undefined
       );
       const efforts = catalog ? catalogEfforts(catalog, overrideModel) : undefined;
-      write(overrideModel, selectVariant(efforts, diffLines, overrideVariant));
+      candidates = [
+        {
+          ref: overrideModel,
+          variant: selectVariant(efforts, diffLines, overrideVariant),
+        },
+      ];
     } else if (apiKey && (await goSubscriptionActive(apiKey))) {
       const list = await readJson<GoModelList>(GO_MODELS_URL, fetch);
-      const model = selectGoModel(list.data ?? []);
-      if (model) {
-        const entry = (list.data ?? []).find((m) => model === `opencode-go/${m.id}`);
-        write(
-          model,
-          selectVariant(entry?.capabilities?.reasoning?.effort, diffLines, overrideVariant)
-        );
-      } else {
-        // Go is active but every Go model is paid: never spend, keep the
-        // free catalog pick (preferring opencode-go) and let it fail loudly
-        // if the CLI refuses a free model.
-        const catalog = await readJson<Catalog>(CATALOG_URL, fetch);
-        const free = pickModel(catalog);
-        if (!free) {
-          console.error("::error::no free model available (Go active, no zero-price Go model)");
-          process.exit(1);
-        }
-        write(free, selectVariant(catalogEfforts(catalog, free), diffLines, overrideVariant));
+      const goModel = selectGoModel(list.data ?? []);
+      const goEntry = goModel
+        ? (list.data ?? []).find((m) => goModel === `opencode-go/${m.id}`)
+        : undefined;
+      // The Go pick stays first, then every free catalog model: a refused Go
+      // model or a Go-only refusal still has somewhere to fall through to.
+      const catalog = await readJson<Catalog>(CATALOG_URL, fetch).catch(
+        () => undefined
+      );
+      candidates = dedupeCandidates([
+        ...(goModel
+          ? [
+              {
+                ref: goModel,
+                variant: selectVariant(
+                  goEntry?.capabilities?.reasoning?.effort,
+                  diffLines,
+                  overrideVariant
+                ),
+              },
+            ]
+          : []),
+        ...(catalog ? freeCandidates(catalog, diffLines, overrideVariant) : []),
+      ]);
+      if (candidates.length === 0) {
+        console.error("::error::no free model available (Go active, no zero-price Go model)");
+        process.exit(1);
       }
     } else {
       const catalog = await readJson<Catalog>(CATALOG_URL, fetch);
-      const model = pickModel(catalog);
-      if (!model) {
+      candidates = freeCandidates(catalog, diffLines, overrideVariant);
+      if (candidates.length === 0) {
         console.error("::error::no free tool-capable model on opencode-go/opencode");
         process.exit(1);
       }
-      write(model, selectVariant(catalogEfforts(catalog, model), diffLines, overrideVariant));
     }
+    process.stdout.write(formatPicks(candidates));
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "model pick failed";
