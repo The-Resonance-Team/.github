@@ -1,6 +1,7 @@
 name: wf-min-caller
 on:
-  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened]
 permissions: {}
 jobs:
   call:
