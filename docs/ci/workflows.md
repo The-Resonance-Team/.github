@@ -234,6 +234,9 @@ permissions:
   contents: read
   pull-requests: write
   issues: write
+concurrency:
+  group: ai-review-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   review:
     uses: The-Resonance-Team/.github/.github/workflows/ai-review.yml@v1
@@ -248,7 +251,7 @@ jobs:
   # Opt-in: push a fix commit for the review findings.
   patch:
     needs: review
-    if: needs.review.outputs.findings != '0'
+    if: needs.review.outputs.run == 'true' && needs.review.outputs.findings != '' && needs.review.outputs.findings != '0'
     permissions:
       contents: write
       pull-requests: write

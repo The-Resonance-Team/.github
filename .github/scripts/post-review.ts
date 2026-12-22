@@ -12,6 +12,7 @@ const SUMMARY_MARKER = "<!-- opencode-review -->";
 const INLINE_MARKER = "<!-- opencode-review-inline -->";
 const FINDINGS_START = "<!-- opencode-findings:start -->";
 const FINDINGS_END = "<!-- opencode-findings:end -->";
+const REPORT_MARKER = "<!-- opencode-report -->";
 
 export interface Finding {
   path: string;
@@ -34,15 +35,18 @@ function stripFence(text: string): string {
 }
 
 export function parseReport(markdown: string): ParsedReport {
-  const start = markdown.indexOf(FINDINGS_START);
-  const end = markdown.indexOf(FINDINGS_END);
+  // The agent prints its running commentary too; only its final answer,
+  // delimited by the report marker, is the report.
+  const reportAt = markdown.lastIndexOf(REPORT_MARKER);
+  const body =
+    reportAt === -1 ? markdown : markdown.slice(reportAt + REPORT_MARKER.length);
+  const start = body.lastIndexOf(FINDINGS_START);
+  const end = start === -1 ? -1 : body.indexOf(FINDINGS_END, start);
   if (start === -1 || end === -1 || end < start) {
-    return { summary: markdown.trim(), findings: [] };
+    return { summary: body.trim(), findings: [] };
   }
-  const summary = markdown.slice(0, start).trim();
-  const raw = stripFence(
-    markdown.slice(start + FINDINGS_START.length, end)
-  );
+  const summary = body.slice(0, start).trim();
+  const raw = stripFence(body.slice(start + FINDINGS_START.length, end));
   let findings: Finding[] = [];
   try {
     const parsed: unknown = JSON.parse(raw);

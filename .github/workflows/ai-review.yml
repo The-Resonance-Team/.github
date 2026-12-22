@@ -3,7 +3,7 @@
 # Callers add a thin workflow with their triggers (pull_request, /review
 # comment, workflow_dispatch) and `uses:` this file. The review job gets the
 # model key but only read permissions; the post job gets write permissions but
-# no model key; the patch job is opt-in and is the only one that pushes.
+# no model key. The separate ai-review-patch.yml is opt-in and pushes.
 name: ai-review
 
 on:
