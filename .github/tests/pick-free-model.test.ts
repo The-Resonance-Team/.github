@@ -1,0 +1,246 @@
+import { expect, test } from "bun:test";
+
+import {
+  goSubscriptionActive,
+  pickModel,
+  selectFreeModel,
+  selectGoModel,
+  selectVariant,
+  type Catalog,
+  type CatalogModel,
+  type GoModel,
+} from "../scripts/pick-free-model";
+
+function model(over: Partial<CatalogModel> = {}): CatalogModel {
+  return { tool_call: true, cost: { input: 0 }, ...over };
+}
+
+function catalog(
+  models: Record<string, CatalogModel>,
+  providerID = "opencode"
+): Catalog {
+  return { [providerID]: { models } };
+}
+
+test("the newest active free tool model wins", () => {
+  expect(
+    selectFreeModel(
+      catalog({
+        "older-free": model({ release_date: "2026-01-01" }),
+        "newer-free": model({ release_date: "2026-06-01" }),
+      })
+    )
+  ).toBe("opencode/newer-free");
+});
+
+test("active beats a newer beta", () => {
+  expect(
+    selectFreeModel(
+      catalog({
+        active: model({ release_date: "2026-01-01" }),
+        beta: model({ release_date: "2026-06-01", status: "beta" }),
+      })
+    )
+  ).toBe("opencode/active");
+});
+
+test("opencode-go wins a tie over opencode", () => {
+  const entry = model({ release_date: "2026-06-01" });
+  expect(
+    selectFreeModel({
+      "opencode-go": { models: { same: entry } },
+      opencode: { models: { same: entry } },
+    })
+  ).toBe("opencode-go/same");
+});
+
+test("opencode-go wins even when an opencode model is newer", () => {
+  expect(
+    selectFreeModel({
+      "opencode-go": { models: { older: model({ release_date: "2026-01-01" }) } },
+      opencode: { models: { newer: model({ release_date: "2026-06-01" }) } },
+    })
+  ).toBe("opencode-go/older");
+});
+
+test("variant follows the diff-size ladder and clamps to the model", () => {
+  const ladder = ["none", "low", "medium", "high", "xhigh"];
+  expect(selectVariant(ladder, 50)).toBe("low");
+  expect(selectVariant(ladder, 200)).toBe("medium");
+  expect(selectVariant(ladder, 1000)).toBe("high");
+  expect(selectVariant(ladder, 2000)).toBe("xhigh");
+  expect(selectVariant(ladder, 5000)).toBe("xhigh");
+  expect(selectVariant(["low", "high"], 5000)).toBe("high");
+  expect(selectVariant(undefined, 5000)).toBeUndefined();
+  expect(selectVariant(ladder, 5000, "max")).toBe("max");
+});
+
+test("paid, unpriced, alpha, deprecated and non-tool models never qualify", () => {
+  expect(
+    selectFreeModel(
+      catalog({
+        paid: model({ cost: { input: 1 } }),
+        unpriced: model({ cost: undefined }),
+        alpha: model({ status: "alpha" }),
+        deprecated: model({ status: "deprecated" }),
+        "no-tools": model({ tool_call: false }),
+        "unknown-tools": model({ tool_call: undefined }),
+      })
+    )
+  ).toBeNull();
+});
+
+test("other providers are ignored", () => {
+  expect(selectFreeModel(catalog({ free: model() }, "some-other"))).toBeNull();
+});
+
+test("an SDK-style cost tier list is read", () => {
+  expect(
+    selectFreeModel(catalog({ tiered: model({ cost: [{ input: 0 }] }) }))
+  ).toBe("opencode/tiered");
+});
+
+test("the model id field wins over the catalog key", () => {
+  expect(selectFreeModel(catalog({ key: model({ id: "canonical-id" }) }))).toBe(
+    "opencode/canonical-id"
+  );
+});
+
+test("OPENCODE_MODEL overrides the automatic pick", () => {
+  expect(pickModel(catalog({ free: model() }), "custom/model")).toBe(
+    "custom/model"
+  );
+});
+
+test("a blank override falls back to the automatic pick", () => {
+  expect(pickModel(catalog({ free: model() }), "  ")).toBe("opencode/free");
+});
+
+function goModel(over: Partial<GoModel> = {}): GoModel {
+  return {
+    id: "safe",
+    type: "chat",
+    family: "glm",
+    release_date: "2026-06-01",
+    capabilities: {
+      tools: { supported: true },
+      reasoning: { effort: ["low", "high", "max"] },
+    },
+    cost: { text: { input: { price: 1 } } },
+    go: {
+      monthly_usage: { go: 20 },
+      training: false,
+      zdr: true,
+      limited_regions: false,
+    },
+    ...over,
+  };
+}
+
+test("a Go pick prefers zero retention and the larger included allowance", () => {
+  expect(
+    selectGoModel(
+      [
+        goModel({
+          id: "retained",
+          go: {
+            monthly_usage: { go: 200 },
+            training: false,
+            zdr: false,
+            limited_regions: false,
+          },
+        }),
+        goModel({
+          id: "small-allowance",
+          go: {
+            monthly_usage: { go: 20 },
+            training: false,
+            zdr: true,
+            limited_regions: false,
+          },
+        }),
+        goModel({
+          id: "large-allowance",
+          release_date: "2026-01-01",
+          go: {
+            monthly_usage: { go: 80 },
+            training: false,
+            zdr: true,
+            limited_regions: false,
+          },
+        }),
+      ],
+      "high"
+    )
+  ).toBe("opencode-go/large-allowance");
+});
+
+test("training, region-limited, Global-only, and toolless Go models never qualify", () => {
+  expect(
+    selectGoModel(
+      [
+        goModel({
+          id: "trains",
+          go: {
+            monthly_usage: { go: 200 },
+            training: true,
+            zdr: false,
+            limited_regions: false,
+          },
+        }),
+        goModel({
+          id: "limited",
+          go: {
+            monthly_usage: { go: 200 },
+            training: false,
+            zdr: true,
+            limited_regions: true,
+          },
+        }),
+        goModel({ id: "deepseek", family: "deepseek-flash" }),
+        goModel({ id: "longcat", family: "longcat" }),
+        goModel({
+          id: "decision",
+          type: "decision",
+        }),
+        goModel({
+          id: "no-tools",
+          capabilities: { tools: { supported: false } },
+        }),
+        goModel({
+          id: "no-high",
+          capabilities: {
+            tools: { supported: true },
+            reasoning: { effort: ["low"] },
+          },
+        }),
+      ],
+      "high"
+    )
+  ).toBeNull();
+});
+
+test("a Go usage probe treats an active subscription and a missing one differently", async () => {
+  const active = await goSubscriptionActive("key", async () =>
+    Response.json({ usage: {} })
+  );
+  expect(active).toBe(true);
+
+  const missing = await goSubscriptionActive(
+    "key",
+    async () =>
+      new Response(
+        JSON.stringify({
+          error: { message: "OpenCode Go subscription required." },
+        }),
+        { status: 403 }
+      )
+  );
+  expect(missing).toBe(false);
+});
+
+test("a Go usage probe fails closed on an unauthorized key", async () => {
+  await expect(
+    goSubscriptionActive("key", async () => new Response("{}", { status: 401 }))
+  ).rejects.toThrow("HTTP 401");
+});

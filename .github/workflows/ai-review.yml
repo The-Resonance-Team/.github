@@ -1,0 +1,233 @@
+# ai-review - reusable OpenCode pull-request review.
+#
+# Callers add a thin workflow with their triggers (pull_request, /review
+# comment, workflow_dispatch) and `uses:` this file. The review job gets the
+# model key but only read permissions; the post job gets write permissions but
+# no model key; the patch job is opt-in and is the only one that pushes.
+name: ai-review
+
+on:
+  workflow_call:
+    inputs:
+      pr-number:
+        description: PR number for events that do not carry one (workflow_dispatch)
+        type: string
+        default: ""
+      runner:
+        description: >-
+          Runner label. Empty picks ubuntu-latest for public repos (free) and
+          the X64 hub runner for private ones. Hosted labels (ubuntu-/windows-/
+          macos-) run as-is; anything else becomes [self-hosted, linux, x64, label].
+        type: string
+        default: ""
+      model:
+        description: Override the automatic model pick
+        type: string
+        default: ""
+      variant:
+        description: Override the automatic reasoning variant
+        type: string
+        default: ""
+      patch:
+        description: Push a fix commit to the PR branch after a review with findings
+        type: boolean
+        default: false
+      max-inline:
+        description: Maximum inline review comments
+        type: number
+        default: 30
+      prompt-extra:
+        description: Extra instructions appended to the review prompt
+        type: string
+        default: ""
+      timeout-minutes:
+        description: Timeout for the review and patch jobs
+        type: number
+        default: 45
+    secrets:
+      OPENCODE_API_KEY:
+        required: true
+      OPENCODE_API_KEY_2:
+        required: false
+      OPENCODE_API_KEY_3:
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: ai-review-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr-number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  review:
+    name: Review
+    # Auto runner: public repos use the free GitHub-hosted runner, private
+    # repos use the X64 hub runner. An explicit label overrides the pick.
+    runs-on: ${{ inputs.runner == '' && (github.event.repository.private && fromJSON('["self-hosted","linux","x64","sang-server"]') || 'ubuntu-latest') || ((startsWith(inputs.runner,'ubuntu-') || startsWith(inputs.runner,'windows-') || startsWith(inputs.runner,'macos-')) && inputs.runner || fromJSON(format('["self-hosted","linux","x64","{0}"]', inputs.runner))) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    # Advisory: a broken reviewer must never block a PR.
+    continue-on-error: true
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+      pr: ${{ steps.gate.outputs.pr }}
+      head-sha: ${{ steps.gate.outputs.head-sha }}
+      head-ref: ${{ steps.gate.outputs.head-ref }}
+      base-sha: ${{ steps.gate.outputs.base-sha }}
+      report: ${{ steps.agent.outputs.report-path }}
+      findings: ${{ steps.agent.outputs.findings-count }}
+      model: ${{ steps.agent.outputs.model }}
+      variant: ${{ steps.agent.outputs.variant }}
+    steps:
+      - name: Gate
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          INPUT_PR: ${{ inputs.pr-number }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          COMMENT_USER: ${{ github.event.comment.user.login }}
+        run: |
+          set -uo pipefail
+          skip() {
+            echo "$1" >> "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          pr=""
+          case "$EVENT" in
+            pull_request) pr="${{ github.event.pull_request.number }}" ;;
+            issue_comment)
+              [ -n "${{ github.event.issue.pull_request.url }}" ] || skip "not a pull request comment"
+              case "$COMMENT_BODY" in
+                /review*) ;;
+                *) skip "comment is not /review" ;;
+              esac
+              perm="$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$COMMENT_USER/permission" --jq .permission 2>/dev/null || echo none)"
+              case "$perm" in
+                admin|maintain|write) ;;
+                *) skip "$COMMENT_USER has no write access ($perm)" ;;
+              esac
+              pr="${{ github.event.issue.number }}"
+              ;;
+            *) pr="$INPUT_PR" ;;
+          esac
+          [ -n "$pr" ] || skip "no PR number"
+          json="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr")" || skip "cannot read PR #$pr"
+          [ "$(jq -r .draft <<<"$json")" = "false" ] || skip "draft PR"
+          [ "$(jq -r .head.repo.full_name <<<"$json")" = "$GITHUB_REPOSITORY" ] || skip "PR from a fork"
+          {
+            echo "run=true"
+            echo "pr=$pr"
+            echo "head-sha=$(jq -r .head.sha <<<"$json")"
+            echo "head-ref=$(jq -r .head.ref <<<"$json")"
+            echo "base-sha=$(jq -r .base.sha <<<"$json")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check out the base branch
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Review
+        id: agent
+        if: steps.gate.outputs.run == 'true'
+        uses: $/.github/actions/opencode-review
+        with:
+          pr-number: ${{ steps.gate.outputs.pr }}
+          model: ${{ inputs.model }}
+          variant: ${{ inputs.variant }}
+          post: "false"
+          prompt-extra: ${{ inputs.prompt-extra }}
+          github-token: ${{ github.token }}
+          api-keys: |
+            ${{ secrets.OPENCODE_API_KEY }}
+            ${{ secrets.OPENCODE_API_KEY_2 }}
+            ${{ secrets.OPENCODE_API_KEY_3 }}
+
+      - name: Upload report
+        if: steps.gate.outputs.run == 'true' && steps.agent.outputs.report-path != ''
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: opencode-review-report
+          path: ${{ steps.agent.outputs.report-path }}
+          retention-days: 7
+
+  post:
+    name: Post
+    needs: review
+    if: needs.review.outputs.run == 'true' && needs.review.outputs.report != ''
+    runs-on: ${{ inputs.runner == '' && (github.event.repository.private && fromJSON('["self-hosted","linux","x64","sang-server"]') || 'ubuntu-latest') || ((startsWith(inputs.runner,'ubuntu-') || startsWith(inputs.runner,'windows-') || startsWith(inputs.runner,'macos-')) && inputs.runner || fromJSON(format('["self-hosted","linux","x64","{0}"]', inputs.runner))) }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Check out the base branch
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2.2.0
+
+      - name: Download report
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: opencode-review-report
+          path: ${{ runner.temp }}
+
+      - name: Post inline comments and summary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.review.outputs.pr }}
+          MAX_INLINE: ${{ inputs.max-inline }}
+          MODEL: ${{ needs.review.outputs.model }}
+          VARIANT: ${{ needs.review.outputs.variant }}
+        run: bun .github/scripts/post-review.ts --report "${{ runner.temp }}/report.md"
+
+  patch:
+    name: Patch
+    needs: [review, post]
+    if: inputs.patch && needs.review.outputs.run == 'true' && needs.review.outputs.findings != '0'
+    runs-on: ${{ inputs.runner == '' && (github.event.repository.private && fromJSON('["self-hosted","linux","x64","sang-server"]') || 'ubuntu-latest') || ((startsWith(inputs.runner,'ubuntu-') || startsWith(inputs.runner,'windows-') || startsWith(inputs.runner,'macos-')) && inputs.runner || fromJSON(format('["self-hosted","linux","x64","{0}"]', inputs.runner))) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out the PR branch
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.review.outputs.head-ref }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Download report
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: opencode-review-report
+          path: ${{ runner.temp }}
+
+      - name: Fix findings and push
+        uses: $/.github/actions/opencode-review
+        with:
+          pr-number: ${{ needs.review.outputs.pr }}
+          mode: patch
+          report-path: ${{ runner.temp }}/report.md
+          model: ${{ needs.review.outputs.model }}
+          variant: ${{ needs.review.outputs.variant }}
+          post: "false"
+          github-token: ${{ github.token }}
+          api-keys: |
+            ${{ secrets.OPENCODE_API_KEY }}
+            ${{ secrets.OPENCODE_API_KEY_2 }}
+            ${{ secrets.OPENCODE_API_KEY_3 }}
