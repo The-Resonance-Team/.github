@@ -3,8 +3,10 @@
  *
  * The report is markdown: a human summary followed by a JSON findings array
  * between the marker comments written by the review prompt. Posting keeps one
- * sticky summary comment, adds inline comments for findings that map to a
- * changed line, and minimizes earlier bot comments so re-runs do not pile up.
+ * sticky summary comment (with severity counts, a findings table and a
+ * coverage line), submits every inline finding in a single review event, and
+ * minimizes earlier bot comments so re-runs do not pile up. A finding whose
+ * line is not part of the diff falls back to a summary bullet.
  */
 
 const API = "https://api.github.com";
@@ -13,6 +15,7 @@ const INLINE_MARKER = "<!-- opencode-review-inline -->";
 const FINDINGS_START = "<!-- opencode-findings:start -->";
 const FINDINGS_END = "<!-- opencode-findings:end -->";
 const REPORT_MARKER = "<!-- opencode-report -->";
+const TABLE_LIMIT = 40;
 
 export interface Finding {
   path: string;
@@ -24,6 +27,17 @@ export interface Finding {
 export interface ParsedReport {
   summary: string;
   findings: Finding[];
+}
+
+export interface DiffStats {
+  files: number;
+  changedLines: number;
+}
+
+export interface PostResult {
+  posted: number;
+  failed: number;
+  fallback: Finding[];
 }
 
 function stripFence(text: string): string {
@@ -81,6 +95,78 @@ export function parseReport(markdown: string): ParsedReport {
   return { summary, findings };
 }
 
+const SEVERITY_ORDER = ["critical", "major", "minor"];
+
+function severityRank(severity: string): number {
+  const index = SEVERITY_ORDER.indexOf(severity);
+  return index === -1 ? SEVERITY_ORDER.length : index;
+}
+
+/** Finding counts per severity, most serious first; unknown labels sort last. */
+export function severityCounts(findings: Finding[]): Array<[string, number]> {
+  const counts = new Map<string, number>();
+  for (const finding of findings) {
+    const severity = finding.severity.trim().toLowerCase() || "minor";
+    counts.set(severity, (counts.get(severity) ?? 0) + 1);
+  }
+  return [...counts.entries()].sort(
+    (a, b) => severityRank(a[0]) - severityRank(b[0]) || a[0].localeCompare(b[0])
+  );
+}
+
+function collapse(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+function truncate(text: string, limit: number): string {
+  return text.length <= limit ? text : `${text.slice(0, limit - 1).trimEnd()}…`;
+}
+
+function cell(text: string): string {
+  return truncate(collapse(text), 120).replace(/\|/g, "\\|");
+}
+
+/** Compact path:line | severity | one-line issue table. */
+export function findingsTable(findings: Finding[], limit = TABLE_LIMIT): string {
+  if (findings.length === 0) return "";
+  const rows = findings
+    .slice(0, limit)
+    .map(
+      (finding) =>
+        `| \`${cell(finding.path)}:${finding.line}\` | ${cell(finding.severity)} | ${cell(finding.body)} |`
+    );
+  const lines = ["| Location | Severity | Issue |", "| --- | --- | --- |", ...rows];
+  if (findings.length > limit) {
+    lines.push("", `_… and ${findings.length - limit} more finding(s)._`);
+  }
+  return lines.join("\n");
+}
+
+/** Explicit coverage line; stats is null when the PR files could not be read. */
+export function coverageLine(stats: DiffStats | null, findings: number): string {
+  const scope = stats
+    ? `${stats.files} files, ${stats.changedLines} changed lines`
+    : "the pull request diff";
+  const tail =
+    findings > 0
+      ? `${findings} finding(s) listed above, nothing else found`
+      : "nothing else found";
+  return `**Coverage:** reviewed ${scope}; ${tail}.`;
+}
+
+/** Bullets for findings GitHub refused to attach to a diff line. */
+export function fallbackSection(findings: Finding[]): string {
+  if (findings.length === 0) return "";
+  return [
+    "### Findings that could not be posted inline",
+    "",
+    ...findings.map(
+      (finding) =>
+        `- **${finding.severity}** \`${finding.path}:${finding.line}\` - ${truncate(collapse(finding.body), 400)}`
+    ),
+  ].join("\n");
+}
+
 function token(): string {
   const value = process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN;
   if (!value) throw new Error("GH_TOKEN is required");
@@ -128,6 +214,27 @@ async function headSha(repo: string, pr: string): Promise<string> {
   return data.head.sha;
 }
 
+/** Files and changed lines in the PR diff, or null when it cannot be read. */
+async function diffStats(repo: string, pr: string): Promise<DiffStats | null> {
+  try {
+    let files = 0;
+    let changedLines = 0;
+    for (let page = 1; page <= 10; page += 1) {
+      const batch = await apiJson<Array<{ additions?: number; deletions?: number }>>(
+        `/repos/${repo}/pulls/${pr}/files?per_page=100&page=${page}`
+      );
+      for (const file of batch) {
+        files += 1;
+        changedLines += (file.additions ?? 0) + (file.deletions ?? 0);
+      }
+      if (batch.length < 100) break;
+    }
+    return { files, changedLines };
+  } catch {
+    return null;
+  }
+}
+
 async function upsertSummary(
   repo: string,
   pr: string,
@@ -171,30 +278,79 @@ async function minimizeEarlierInline(repo: string, pr: string): Promise<void> {
   }
 }
 
+function inlineBody(finding: Finding): string {
+  return `${INLINE_MARKER}\n**${finding.severity}** ${finding.body}`;
+}
+
+/** One review event carrying every inline comment. */
+async function submitReview(
+  repo: string,
+  pr: string,
+  commit: string,
+  findings: Finding[]
+): Promise<Response> {
+  return api(`/repos/${repo}/pulls/${pr}/reviews`, {
+    method: "POST",
+    body: JSON.stringify({
+      commit_id: commit,
+      event: "COMMENT",
+      body: `${INLINE_MARKER}\nInline findings from the OpenCode review.`,
+      comments: findings.map((finding) => ({
+        path: finding.path,
+        line: finding.line,
+        side: "RIGHT",
+        body: inlineBody(finding),
+      })),
+    }),
+  });
+}
+
+/** Single-comment fallback for findings the batched review could not place. */
+async function submitComment(
+  repo: string,
+  pr: string,
+  commit: string,
+  finding: Finding
+): Promise<Response> {
+  return api(`/repos/${repo}/pulls/${pr}/comments`, {
+    method: "POST",
+    body: JSON.stringify({
+      body: inlineBody(finding),
+      commit_id: commit,
+      path: finding.path,
+      line: finding.line,
+      side: "RIGHT",
+    }),
+  });
+}
+
 async function postInline(
   repo: string,
   pr: string,
   commit: string,
   findings: Finding[],
   max: number
-): Promise<{ posted: number; failed: number }> {
+): Promise<PostResult> {
+  const capped = findings.slice(0, max);
+  if (capped.length === 0) return { posted: 0, failed: 0, fallback: [] };
+  const response = await submitReview(repo, pr, commit, capped);
+  if (response.ok) return { posted: capped.length, failed: 0, fallback: [] };
+  if (response.status !== 422) {
+    return { posted: 0, failed: capped.length, fallback: [] };
+  }
+  // 422 means at least one comment's line is not part of the diff and GitHub
+  // rejects the whole review, so retry each finding alone; the ones it still
+  // refuses become summary bullets instead of disappearing.
   let posted = 0;
   let failed = 0;
-  for (const finding of findings.slice(0, max)) {
-    const response = await api(`/repos/${repo}/pulls/${pr}/comments`, {
-      method: "POST",
-      body: JSON.stringify({
-        body: `${INLINE_MARKER}\n**${finding.severity}** ${finding.body}`,
-        commit_id: commit,
-        path: finding.path,
-        line: finding.line,
-        side: "RIGHT",
-      }),
-    });
-    if (response.ok) posted += 1;
+  const fallback: Finding[] = [];
+  for (const finding of capped) {
+    const single = await submitComment(repo, pr, commit, finding);
+    if (single.ok) posted += 1;
+    else if (single.status === 422) fallback.push(finding);
     else failed += 1;
   }
-  return { posted, failed };
+  return { posted, failed, fallback };
 }
 
 async function main(): Promise<void> {
@@ -218,7 +374,8 @@ async function main(): Promise<void> {
 
   const commit = await headSha(repo, pr);
   await minimizeEarlierInline(repo, pr);
-  const { posted, failed } = await postInline(
+  const stats = await diffStats(repo, pr);
+  const { posted, failed, fallback } = await postInline(
     repo,
     pr,
     commit,
@@ -233,20 +390,27 @@ async function main(): Promise<void> {
     `${report.findings.length} finding(s)`,
     posted ? `${posted} inline` : "",
     failed ? `${failed} inline failed` : "",
+    fallback.length ? `${fallback.length} in summary` : "",
   ]
     .filter(Boolean)
     .join(" · ");
-  const body = [
+  const counts = severityCounts(report.findings);
+  const parts = [
     SUMMARY_MARKER,
     "## OpenCode review",
     "",
     report.summary || "_No summary produced._",
-    "",
-    meta ? `<sub>${meta}</sub>` : "",
-  ]
-    .filter((line, index, all) => line !== "" || all[index - 1] !== "")
-    .join("\n");
-  await upsertSummary(repo, pr, body.trimEnd());
+  ];
+  if (counts.length) {
+    parts.push("", `**Severity:** ${counts.map(([name, count]) => `${count} ${name}`).join(" · ")}`);
+  }
+  const table = findingsTable(report.findings);
+  if (table) parts.push("", table);
+  parts.push("", coverageLine(stats, report.findings.length));
+  const fallbackBody = fallbackSection(fallback);
+  if (fallbackBody) parts.push("", fallbackBody);
+  if (meta) parts.push("", `<sub>${meta}</sub>`);
+  await upsertSummary(repo, pr, parts.join("\n").trimEnd());
 }
 
 if (import.meta.main) {

@@ -65,7 +65,7 @@ jobs:
 
 | Workflow | Trigger it on | Notes |
 |---|---|---|
-| `ai-review.yml` | pull_request (opened, ready_for_review, reopened), `/review` comment, workflow_dispatch | OpenCode reviews the PR on an auto-picked free model: inline comments plus one sticky summary. Draft and fork PRs are skipped |
+| `ai-review.yml` | pull_request (opened, ready_for_review, reopened), `/review` comment, workflow_dispatch | OpenCode reviews the PR on an auto-picked free model: one batched inline review plus a sticky summary with severity counts, a findings table and a coverage line. Draft and fork PRs are skipped |
 | `ai-review-patch.yml` | called as a second job after a review | Opt-in fix commit on the reviewed commit, pushed to the PR branch. The caller job grants `contents: write`; same-repo PRs only |
 
 The model and reasoning variant are picked at run time: free `opencode-go`
