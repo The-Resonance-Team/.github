@@ -13,6 +13,21 @@ inputs:
   api-keys:
     description: Newline-separated OpenCode API keys; the next key is tried on auth/quota failures
     required: true
+  infisical-url:
+    description: Infisical base URL used when no api-keys are passed
+    default: https://infisical.resonance.io.vn
+  infisical-identity-id:
+    description: Machine identity allowed to read the model key via GitHub OIDC
+    default: 2fb1bdd0-ab57-4d9e-b0d8-19b79aa5f240
+  infisical-project-id:
+    description: Infisical project (workspace) ID holding OPENCODE_API_KEY
+    default: eaaa3f72-b300-4b7c-a966-b7d146245e23
+  infisical-env:
+    description: Infisical environment slug to read
+    default: prod
+  infisical:
+    description: Fetch the key from Infisical when api-keys is empty (needs id-token write)
+    default: "true"
   model:
     description: Override the automatic model pick (OPENCODE_MODEL)
     default: ""
@@ -80,12 +95,52 @@ runs:
     - name: Set up Bun
       uses: oven-sh/setup-bun@v2.2.0
 
+    # Falls back to GitHub OIDC + Infisical when the caller passes no keys
+    # (private repos on the Free plan cannot read org secrets).
+    - name: Resolve API keys
+      id: keys
+      shell: bash
+      env:
+        API_KEYS: ${{ inputs.api-keys }}
+        INFISICAL: ${{ inputs.infisical }}
+        INFISICAL_URL: ${{ inputs.infisical-url }}
+        IDENTITY_ID: ${{ inputs.infisical-identity-id }}
+        PROJECT_ID: ${{ inputs.infisical-project-id }}
+        ENV_SLUG: ${{ inputs.infisical-env }}
+      run: |
+        set -uo pipefail
+        keys="$(printf '%s' "$API_KEYS" | sed '/^[[:space:]]*$/d')"
+        if [ -z "$keys" ]; then
+          if [ "$INFISICAL" != "true" ]; then
+            echo "::error::no api-keys passed and infisical is disabled"
+            exit 1
+          fi
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            echo "::error::no api-keys passed and no OIDC token; grant id-token: write or pass api-keys"
+            exit 1
+          fi
+          jwt="$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$INFISICAL_URL" | jq -r .value)"
+          login="$(curl -sS -X POST "$INFISICAL_URL/api/v1/auth/oidc-auth/login" -H 'Content-Type: application/json' -d "{\"identityId\":\"$IDENTITY_ID\",\"jwt\":\"$jwt\"}")"
+          token="$(jq -r '.accessToken // empty' <<<"$login")"
+          if [ -z "$token" ]; then
+            echo "::error::Infisical OIDC login failed"
+            exit 1
+          fi
+          keys="$(curl -sS -H "Authorization: Bearer $token" "$INFISICAL_URL/api/v3/secrets/raw/OPENCODE_API_KEY?workspaceId=$PROJECT_ID&environment=$ENV_SLUG" | jq -r '.secret.secretValue // empty')"
+          if [ -z "$keys" ]; then
+            echo "::error::OPENCODE_API_KEY not found in Infisical ($ENV_SLUG)"
+            exit 1
+          fi
+          echo "::add-mask::$keys"
+          echo "fetched the model key from Infisical"
+        fi
+        printf '%s\n' "$keys" > "$RUNNER_TEMP/api-keys.txt"
+        chmod 600 "$RUNNER_TEMP/api-keys.txt"
     - name: Pick model and variant
       id: pick
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
-        API_KEYS: ${{ inputs.api-keys }}
         MODEL_OVERRIDE: ${{ inputs.model }}
         VARIANT_OVERRIDE: ${{ inputs.variant }}
         DIFF_LINES: ${{ steps.size.outputs.diff-lines }}
@@ -105,7 +160,7 @@ runs:
           fi
           picked=""
           last_err="$(cat "$err_file" 2>/dev/null || true)"
-        done <<< "$API_KEYS"
+        done < "$RUNNER_TEMP/api-keys.txt"
         if [ -z "$picked" ]; then
           echo "::error::could not pick a model: ${last_err:-no API key}"
           exit 1
@@ -197,7 +252,6 @@ runs:
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
-        API_KEYS: ${{ inputs.api-keys }}
         MODEL: ${{ steps.pick.outputs.model }}
         VARIANT: ${{ steps.pick.outputs.variant }}
         PROMPT_PATH: ${{ steps.prompt.outputs.path }}
@@ -230,7 +284,7 @@ runs:
             continue
           fi
           break
-        done <<< "$API_KEYS"
+        done < "$RUNNER_TEMP/api-keys.txt"
         if [ "$ok" -ne 1 ]; then
           echo "::error::OpenCode run failed (attempts: $attempt)"
           tail -40 "$err" || true
