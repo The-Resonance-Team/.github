@@ -1,9 +1,12 @@
 import { expect, test } from "bun:test";
 
 import {
+  freeCandidates,
+  formatPicks,
   goSubscriptionActive,
   pickModel,
   selectFreeModel,
+  selectFreeModels,
   selectGoModel,
   selectVariant,
   type Catalog,
@@ -114,6 +117,103 @@ test("OPENCODE_MODEL overrides the automatic pick", () => {
 
 test("a blank override falls back to the automatic pick", () => {
   expect(pickModel(catalog({ free: model() }), "  ")).toBe("opencode/free");
+});
+
+test("the candidate list is ordered opencode-go first, newest first, paid excluded", () => {
+  expect(
+    selectFreeModels({
+      opencode: {
+        models: {
+          "new-paid": model({ cost: { input: 1 }, release_date: "2026-12-31" }),
+          "old-free": model({ release_date: "2026-01-01" }),
+          "new-free": model({ release_date: "2026-06-01" }),
+        },
+      },
+      "opencode-go": {
+        models: {
+          "go-old": model({ release_date: "2026-01-01" }),
+          "go-new": model({ release_date: "2026-03-01" }),
+        },
+      },
+    })
+  ).toEqual([
+    "opencode-go/go-new",
+    "opencode-go/go-old",
+    "opencode/new-free",
+    "opencode/old-free",
+  ]);
+});
+
+test("active candidates come before beta ones", () => {
+  expect(
+    selectFreeModels({
+      "opencode-go": {
+        models: {
+          beta: model({ status: "beta", release_date: "2026-06-01" }),
+          active: model({ release_date: "2026-01-01" }),
+        },
+      },
+    })
+  ).toEqual(["opencode-go/active", "opencode-go/beta"]);
+});
+
+test("duplicate references are listed once", () => {
+  expect(
+    selectFreeModels(
+      catalog({
+        key: model({ id: "same", release_date: "2026-06-01" }),
+        same: model({ release_date: "2026-01-01" }),
+      })
+    )
+  ).toEqual(["opencode/same"]);
+});
+
+test("every candidate gets the variant from its own effort ladder", () => {
+  expect(
+    freeCandidates(
+      catalog(
+        {
+          wide: model({
+            release_date: "2026-06-01",
+            reasoning_options: [
+              { type: "effort", values: ["none", "low", "medium", "high", "xhigh"] },
+            ],
+          }),
+          narrow: model({
+            release_date: "2026-01-01",
+            reasoning_options: [{ type: "effort", values: ["low"] }],
+          }),
+          plain: model({ release_date: "2025-01-01" }),
+        },
+        "opencode-go"
+      ),
+      1000
+    )
+  ).toEqual([
+    { ref: "opencode-go/wide", variant: "high" },
+    { ref: "opencode-go/narrow", variant: "low" },
+    { ref: "opencode-go/plain", variant: undefined },
+  ]);
+});
+
+test("the pick output keeps model/variant first and escapes the candidate list", () => {
+  expect(
+    formatPicks([
+      { ref: "opencode-go/a", variant: "medium" },
+      { ref: "opencode/b" },
+    ])
+  ).toBe(
+    "model=opencode-go/a\nvariant=medium\ncandidates=opencode-go/a#medium%0Aopencode/b\n"
+  );
+});
+
+test("the candidate list is capped at ten", () => {
+  const out = formatPicks(
+    Array.from({ length: 15 }, (_, index) => ({ ref: `opencode/m${index}` }))
+  );
+  const list = out.split("candidates=")[1]?.trim().split("%0A") ?? [];
+  expect(list).toHaveLength(10);
+  expect(out).not.toContain("opencode/m10");
 });
 
 function goModel(over: Partial<GoModel> = {}): GoModel {
