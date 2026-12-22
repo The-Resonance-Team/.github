@@ -65,7 +65,8 @@ jobs:
 
 | Workflow | Trigger it on | Notes |
 |---|---|---|
-| `ai-review.yml` | pull_request (opened, ready_for_review, reopened), `/review` comment, workflow_dispatch | OpenCode reviews the PR on an auto-picked free model: inline comments plus one sticky summary. Draft and fork PRs are skipped. `patch: true` adds a fix commit on the PR branch |
+| `ai-review.yml` | pull_request (opened, ready_for_review, reopened), `/review` comment, workflow_dispatch | OpenCode reviews the PR on an auto-picked free model: inline comments plus one sticky summary. Draft and fork PRs are skipped |
+| `ai-review-patch.yml` | called as a second job after a review | Opt-in fix commit on the PR branch. The caller job grants `contents: write`; same-repo PRs only |
 
 The model and reasoning variant are picked at run time: free `opencode-go`
 models first (they do not draw on the shared free quota), then `opencode`
@@ -233,19 +234,40 @@ permissions:
   contents: read
   pull-requests: write
   issues: write
+concurrency:
+  group: ai-review-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   review:
     uses: The-Resonance-Team/.github/.github/workflows/ai-review.yml@v1
     with:
       pr-number: ${{ inputs.pr }}
-      # patch: true          # opt-in: push a fix commit after a review with findings
       # model: ${{ vars.OPENCODE_MODEL }}
       # variant: ${{ vars.OPENCODE_VARIANT }}
-    secrets: inherit
+    secrets:
+      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+      OPENCODE_API_KEY_2: ${{ secrets.OPENCODE_API_KEY_2 }}
+      OPENCODE_API_KEY_3: ${{ secrets.OPENCODE_API_KEY_3 }}
+  # Opt-in: push a fix commit for the review findings.
+  patch:
+    needs: review
+    if: needs.review.outputs.run == 'true' && needs.review.outputs.findings != '' && needs.review.outputs.findings != '0'
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: The-Resonance-Team/.github/.github/workflows/ai-review-patch.yml@v1
+    with:
+      pr-number: ${{ needs.review.outputs.pr }}
+      model: ${{ needs.review.outputs.model }}
+      variant: ${{ needs.review.outputs.variant }}
+    secrets:
+      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+      OPENCODE_API_KEY_2: ${{ secrets.OPENCODE_API_KEY_2 }}
+      OPENCODE_API_KEY_3: ${{ secrets.OPENCODE_API_KEY_3 }}
 ```
 
-`secrets: inherit` passes the org-level `OPENCODE_API_KEY` (and optional
-`OPENCODE_API_KEY_2`/`_3` for rotation). Comment-triggered runs use the
+Pass the secrets explicitly (org-level `OPENCODE_API_KEY`, plus optional
+`OPENCODE_API_KEY_2`/`_3` for rotation) - the shared rule forbids `secrets: inherit`. Comment-triggered runs use the
 workflow file on the default branch, and `/review` is authorized by the
 commenter's real repository permission. A patch commit is pushed with
 `GITHUB_TOKEN`, so it does not start new workflow runs - rerun CI manually
