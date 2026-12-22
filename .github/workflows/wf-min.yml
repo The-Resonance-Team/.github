@@ -1,0 +1,7 @@
+name: wf-min-caller
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  call:
+    uses: ./.github/workflows/_wf-min.yml

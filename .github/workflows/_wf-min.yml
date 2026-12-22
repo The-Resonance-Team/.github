@@ -1,0 +1,12 @@
+name: wf-min-reusable
+on:
+  workflow_call:
+permissions: {}
+jobs:
+  hi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - run: echo hi
