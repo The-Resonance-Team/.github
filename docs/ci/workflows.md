@@ -234,6 +234,7 @@ permissions:
   contents: read
   pull-requests: write
   issues: write
+  id-token: write   # Infisical OIDC fallback for the model key
 concurrency:
   group: ai-review-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -267,7 +268,10 @@ jobs:
 ```
 
 Pass the secrets explicitly (org-level `OPENCODE_API_KEY`, plus optional
-`OPENCODE_API_KEY_2`/`_3` for rotation) - the shared rule forbids `secrets: inherit`. Comment-triggered runs use the
+`OPENCODE_API_KEY_2`/`_3` for rotation) - the shared rule forbids `secrets: inherit`.
+When no key is passed (private repos on the Free plan cannot read org secrets),
+the action fetches `OPENCODE_API_KEY` from Infisical through GitHub OIDC, which
+needs `id-token: write` in the caller. Comment-triggered runs use the
 workflow file on the default branch, and `/review` is authorized by the
 commenter's real repository permission. A patch commit is pushed with
 `GITHUB_TOKEN`, so it does not start new workflow runs - rerun CI manually
