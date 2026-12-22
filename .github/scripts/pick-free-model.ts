@@ -193,6 +193,11 @@ export function selectGoModel(
     if (needsGlobalRegion(model.family)) {
       return false;
     }
+    // Zero-price only: a Go subscription still bills paid models, and the
+    // review must never spend outside the free allowance.
+    if (goInputPrice(model) !== 0) {
+      return false;
+    }
     return supportsVariant(model, variant);
   });
   candidates.sort(

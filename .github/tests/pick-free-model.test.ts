@@ -126,7 +126,7 @@ function goModel(over: Partial<GoModel> = {}): GoModel {
       tools: { supported: true },
       reasoning: { effort: ["low", "high", "max"] },
     },
-    cost: { text: { input: { price: 1 } } },
+    cost: { text: { input: { price: 0 } } },
     go: {
       monthly_usage: { go: 20 },
       training: false,
@@ -243,4 +243,21 @@ test("a Go usage probe fails closed on an unauthorized key", async () => {
   await expect(
     goSubscriptionActive("key", async () => new Response("{}", { status: 401 }))
   ).rejects.toThrow("HTTP 401");
+});
+
+test("a paid Go model is never picked, only a zero-price one", () => {
+  const base: GoModel = {
+    id: "paid",
+    type: "chat",
+    capabilities: { tools: { supported: true } },
+    go: { training: false, limited_regions: false },
+    cost: { text: { input: { price: 1 } } },
+  };
+  expect(selectGoModel([base])).toBeNull();
+  expect(
+    selectGoModel([
+      base,
+      { ...base, id: "free", cost: { text: { input: { price: 0 } } } },
+    ])
+  ).toBe("opencode-go/free");
 });
