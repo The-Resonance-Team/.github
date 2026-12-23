@@ -345,8 +345,12 @@ runs:
             last_ref="$candidate"
             # Classify from stderr only: stdout is the model's own report and
             # can contain review text that looks like an HTTP status.
-            if grep -qiE '(trains? on (request|your) data|training policy|switch to an opencode go model)' "$err"; then
-              echo "::warning::attempt $attempt ($candidate) was refused at the model level; trying the next candidate"
+            # A refusal prints the CLI's own first matching line, trimmed and
+            # capped, so the next audit knows the exact reason without dumping
+            # the whole log (which may carry secrets).
+            if refusal="$(grep -iE -m1 '(trains? on (request|your) data|training policy|switch to an opencode go model)' "$err" || true)" && [ -n "$refusal" ]; then
+              refusal="$(printf '%s\n' "$refusal" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | cut -c1-300)"
+              echo "::warning::attempt $attempt ($candidate) was refused at the model level: $refusal; trying the next candidate"
               break
             fi
             if grep -qiE '(HTTP 40[123]|rate[ _-]?limit|quota|unauthorized|insufficient|too many requests)' "$err"; then
