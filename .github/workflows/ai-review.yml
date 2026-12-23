@@ -53,6 +53,25 @@ on:
         required: false
       OPENCODE_API_KEY_3:
         required: false
+    outputs:
+      run:
+        description: Whether the review gate let the review run
+        value: ${{ jobs.review.outputs.run }}
+      pr:
+        description: Reviewed pull request number
+        value: ${{ jobs.review.outputs.pr }}
+      head-sha:
+        description: PR head commit the review ran against
+        value: ${{ jobs.review.outputs.head-sha }}
+      findings:
+        description: Number of findings in the report
+        value: ${{ jobs.review.outputs.findings }}
+      model:
+        description: Model the review used
+        value: ${{ jobs.review.outputs.model }}
+      variant:
+        description: Reasoning variant the review used
+        value: ${{ jobs.review.outputs.variant }}
 
 permissions: {}
 
