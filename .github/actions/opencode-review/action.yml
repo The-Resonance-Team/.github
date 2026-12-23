@@ -116,18 +116,45 @@ runs:
             echo "::error::no api-keys passed and no OIDC token; grant id-token: write or pass api-keys"
             exit 1
           fi
-          jwt="$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$INFISICAL_URL" | jq -r .value)"
-          login="$(curl -sS -X POST "$INFISICAL_URL/api/v1/auth/oidc-auth/login" -H 'Content-Type: application/json' -d "{\"identityId\":\"$IDENTITY_ID\",\"jwt\":\"$jwt\"}")"
-          token="$(jq -r '.accessToken // empty' <<<"$login")"
-          if [ -z "$token" ]; then
-            echo "::error::Infisical OIDC login failed"
+          # Parse every response defensively: a proxy or gateway can answer with
+          # HTML or an empty body, and an unguarded jq would die with a parse
+          # error instead of a useful message. Bodies are never printed (they
+          # carry the JWT, the access token or the API key) and the temp files
+          # are removed on exit.
+          oidc_body="$RUNNER_TEMP/oidc-token.json"
+          login_body="$RUNNER_TEMP/infisical-login.json"
+          secret_body="$RUNNER_TEMP/infisical-secret.json"
+          trap 'rm -f "$oidc_body" "$login_body" "$secret_body"' EXIT
+
+          oidc_status="$(curl -sS -o "$oidc_body" -w '%{http_code}' \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$INFISICAL_URL")" || oidc_status="000"
+          jwt="$(jq -r '.value // empty' "$oidc_body" 2>/dev/null || true)"
+          if [ "$oidc_status" != "200" ] || [ -z "$jwt" ]; then
+            echo "::error::GitHub OIDC token request failed (HTTP $oidc_status); grant id-token: write"
             exit 1
           fi
-          keys="$(curl -sS -H "Authorization: Bearer $token" "$INFISICAL_URL/api/v3/secrets/raw/OPENCODE_API_KEY?workspaceId=$PROJECT_ID&environment=$ENV_SLUG" | jq -r '.secret.secretValue // empty')"
-          if [ -z "$keys" ]; then
-            echo "::error::OPENCODE_API_KEY not found in Infisical ($ENV_SLUG)"
+
+          login_status="$(curl -sS -o "$login_body" -w '%{http_code}' \
+            -X POST "$INFISICAL_URL/api/v1/auth/oidc-auth/login" \
+            -H 'Content-Type: application/json' \
+            -d "{\"identityId\":\"$IDENTITY_ID\",\"jwt\":\"$jwt\"}")" || login_status="000"
+          token="$(jq -r '.accessToken // empty' "$login_body" 2>/dev/null || true)"
+          if [ "$login_status" != "200" ] || [ -z "$token" ]; then
+            echo "::error::Infisical OIDC login failed (HTTP $login_status)"
             exit 1
           fi
+
+          secret_status="$(curl -sS -o "$secret_body" -w '%{http_code}' \
+            -H "Authorization: Bearer $token" \
+            "$INFISICAL_URL/api/v3/secrets/raw/OPENCODE_API_KEY?workspaceId=$PROJECT_ID&environment=$ENV_SLUG")" || secret_status="000"
+          keys="$(jq -r '.secret.secretValue // empty' "$secret_body" 2>/dev/null || true)"
+          if [ "$secret_status" != "200" ] || [ -z "$keys" ]; then
+            echo "::error::OPENCODE_API_KEY not found in Infisical ($ENV_SLUG, HTTP $secret_status)"
+            exit 1
+          fi
+          unset token jwt
+
           echo "::add-mask::$keys"
           echo "fetched the model key from Infisical"
         fi
