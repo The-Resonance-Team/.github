@@ -16,8 +16,8 @@ on:
       runner:
         description: >-
           Runner label. Empty picks ubuntu-latest for public repos (free) and
-          the X64 hub runner for private ones. Hosted labels (ubuntu-/windows-/
-          macos-) run as-is; anything else becomes [self-hosted, linux, x64, label].
+          the shared self-hosted fleet for private ones. Any explicit label
+          (ubuntu-*, windows-*, macos-*, self-hosted, hub-ci, ...) runs as-is.
         type: string
         default: ""
       model:
@@ -79,8 +79,8 @@ jobs:
   review:
     name: Review
     # Auto runner: public repos use the free GitHub-hosted runner, private
-    # repos use the X64 hub runner. An explicit label overrides the pick.
-    runs-on: ${{ inputs.runner == '' && (github.event.repository.private && fromJSON('["self-hosted","linux","x64","sang-server"]') || 'ubuntu-latest') || ((startsWith(inputs.runner,'ubuntu-') || startsWith(inputs.runner,'windows-') || startsWith(inputs.runner,'macos-')) && inputs.runner || fromJSON(format('["self-hosted","linux","x64","{0}"]', inputs.runner))) }}
+    # repos use the shared self-hosted fleet. An explicit label overrides it.
+    runs-on: ${{ inputs.runner == '' && (github.event.repository.private && 'self-hosted' || 'ubuntu-latest') || inputs.runner }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     # Advisory: a broken reviewer must never block a PR.
     continue-on-error: true
@@ -184,7 +184,7 @@ jobs:
     name: Post
     needs: review
     if: needs.review.outputs.run == 'true' && needs.review.outputs.report != ''
-    runs-on: ${{ inputs.runner == '' && (github.event.repository.private && fromJSON('["self-hosted","linux","x64","sang-server"]') || 'ubuntu-latest') || ((startsWith(inputs.runner,'ubuntu-') || startsWith(inputs.runner,'windows-') || startsWith(inputs.runner,'macos-')) && inputs.runner || fromJSON(format('["self-hosted","linux","x64","{0}"]', inputs.runner))) }}
+    runs-on: ${{ inputs.runner == '' && (github.event.repository.private && 'self-hosted' || 'ubuntu-latest') || inputs.runner }}
     timeout-minutes: 10
     permissions:
       contents: read

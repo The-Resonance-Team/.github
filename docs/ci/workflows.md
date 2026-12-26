@@ -22,12 +22,11 @@ Manual `workflow_dispatch` runs skip the path filter and run every job: there
 is no base commit to diff against.
 
 `runner` is the single label (or runner-group name) every job runs on, default
-`ubuntu-latest`. Repos with a self-hosted runner pass a label the fleet really
-carries - for the org fleet `runner: sang-server`
-(`[self-hosted, linux, x64, sang-server]`) or a capability label such as
-`playwright`. Never pass bare `self-hosted`: target a capability. There is no
-automatic fallback: a job queued for a label no runner carries waits
-indefinitely, so leave the default when the runner is not always available.
+`ubuntu-latest`. Repos using the shared self-hosted fleet pass
+`runner: self-hosted`; repo-scoped runners use their own label such as
+`hub-ci`. There is no automatic fallback: a job queued for a label no runner
+carries waits indefinitely, so leave the default when the runner is not always
+available.
 
 **Public repos with self-hosted runners:** a shared workflow runs with the
 caller's `github` context, so it cannot know which repository called it and
@@ -41,7 +40,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     uses: The-Resonance-Team/.github/.github/workflows/ci-bun.yml@v1
     with:
-      runner: sang-server
+      runner: self-hosted
 ```
 
 ## Security
@@ -79,8 +78,8 @@ gets write permissions but no model key, and only the opt-in patch job
 pushes. `ai-review.yml`'s old `patch` input is deprecated: it only writes a
 warning. Call `ai-review-patch.yml` as a second job instead (snippet below).
 The runner is automatic: public repos run on the free GitHub-hosted
-runner (`ubuntu-latest`), private repos on the X64 hub runner
-(`[self-hosted, linux, x64, sang-server]`) unless `runner` is passed.
+runner (`ubuntu-latest`), private repos on the shared `self-hosted` fleet
+unless `runner` is passed.
 
 ## Caller snippets
 
