@@ -44,7 +44,7 @@ permissions: {}
 jobs:
   patch:
     name: Patch
-    runs-on: ${{ inputs.runner == '' && (github.event.repository.private && fromJSON('["self-hosted","linux","x64","sang-server"]') || 'ubuntu-latest') || ((startsWith(inputs.runner,'ubuntu-') || startsWith(inputs.runner,'windows-') || startsWith(inputs.runner,'macos-')) && inputs.runner || fromJSON(format('["self-hosted","linux","x64","{0}"]', inputs.runner))) }}
+    runs-on: ${{ inputs.runner == '' && (github.event.repository.private && 'self-hosted' || 'ubuntu-latest') || inputs.runner }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: write

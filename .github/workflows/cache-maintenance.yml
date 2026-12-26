@@ -100,7 +100,7 @@ jobs:
   runner-caches:
     name: Clean runner build caches
     if: github.repository == 'The-Resonance-Team/.github' && github.event_name == 'workflow_dispatch' && inputs.clean_runners
-    runs-on: [self-hosted, linux, x64, sang-server]
+    runs-on: self-hosted
     timeout-minutes: 10
     permissions: {}
     steps:
