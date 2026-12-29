@@ -17,8 +17,10 @@ if name=='opencode':
  ref=sys.argv[sys.argv.index('--model')+1]
  with trace.open('a') as out:out.write(json.dumps(['attempt',ref])+'\\n')
  case=os.environ['CASE']
- if case=='free-success' or (case=='next-free' and ref=='opencode/big-pickle') or ref.startswith('opencode-go/'):
+ if case=='free-success' or (case in ('next-free','next-free-limit') and ref=='opencode/big-pickle') or ref.startswith('opencode-go/'):
   print('review report',flush=True)
+ elif case in ('free-limit','next-free-limit'):
+  print('Error: Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.',file=sys.stderr,flush=True)
  else:
   print('retrying (attempt 2): Rate limit exceeded',file=sys.stderr,flush=True)
   time.sleep(60)
@@ -66,25 +68,40 @@ class WorkflowTests(unittest.TestCase):
             trace = [
                 json.loads(line) for line in (root / "trace").read_text().splitlines()
             ]
-            self.assertNotIn("private-fixture-key", process.stdout + process.stderr)
-            return process.returncode, trace, (root / "output").read_text()
+            logs = process.stdout + process.stderr
+            self.assertNotIn("private-fixture-key", logs)
+            self.assertNotIn("fixture prompt", logs)
+            return process.returncode, trace, (root / "output").read_text(), logs
 
     def test_workflow_uses_free_without_reading_go_metadata(self):
-        code, trace, output = self.run_case("free-success")
+        code, trace, output, _ = self.run_case("free-success")
         self.assertEqual(code, 0)
         self.assertEqual(trace, [["attempt", "opencode/first"]])
         self.assertIn("model=opencode/first", output)
 
     def test_retrying_first_free_does_not_skip_the_second_free(self):
-        code, trace, output = self.run_case("next-free")
+        code, trace, output, logs = self.run_case("next-free")
         self.assertEqual(code, 0)
         self.assertEqual(
             trace, [["attempt", "opencode/first"], ["attempt", "opencode/big-pickle"]]
         )
         self.assertIn("model=opencode/big-pickle", output)
+        self.assertIn("reason=rate_limit", logs)
+        self.assertIn("no request content logged", logs)
+
+    def test_free_usage_limit_continues_to_the_next_free_route(self):
+        code, trace, output, logs = self.run_case("next-free-limit")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            trace, [["attempt", "opencode/first"], ["attempt", "opencode/big-pickle"]]
+        )
+        self.assertIn("model=opencode/big-pickle", output)
+        self.assertIn("reason=usage_limit", logs)
+        self.assertIn("exit=0", logs)
+        self.assertIn("no request content logged", logs)
 
     def test_workflow_go_is_late_and_keeps_the_selected_variant(self):
-        code, trace, output = self.run_case("all-free-unavailable")
+        code, trace, output, _ = self.run_case("all-free-unavailable")
         self.assertEqual(code, 0)
         self.assertEqual(
             trace,
@@ -98,7 +115,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("model=opencode-go/hy4-flash\nvariant=high", output)
 
     def test_missing_go_after_free_exhaustion_fails_the_workflow(self):
-        code, trace, output = self.run_case("no-go")
+        code, trace, output, _ = self.run_case("no-go")
         self.assertEqual(code, 1)
         self.assertEqual(trace[-1], ["go-pick"])
         self.assertEqual(output, "")

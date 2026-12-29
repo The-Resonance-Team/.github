@@ -8,12 +8,23 @@ import subprocess
 import time
 
 UNAVAILABLE = re.compile(
-    r"rate[ _-]?limit|too many requests|quota|insufficient|unauthori[sz]ed|"
-    r"(?:HTTP|status(?:Code)?)\W*(?:401|402|403|404|429|502|503|504)\b|"
-    r"trains? on (?:request|your) data|training policy|switch to an opencode go model|"
-    r"model (?:is )?(?:unavailable|not found)|service unavailable|overloaded",
+    r"(?P<usage_limit>free usage|usage limit|quota|insufficient|payment required|"
+    r"no credits|out of credits|connect a provider|subscribe to opencode go|"
+    r"switch models|switch to an opencode go model)|"
+    r"(?P<rate_limit>rate[ _-]?limit|too many requests)|"
+    r"(?P<auth>unauthori[sz]ed)|"
+    r"(?P<http>(?:HTTP|status(?:Code)?)\W*(?:401|402|403|404|429|502|503|504)\b)|"
+    r"(?P<training>trains? on (?:request|your) data|training policy)|"
+    r"(?P<model>model (?:is )?(?:unavailable|not found)|service unavailable|overloaded)",
     re.IGNORECASE,
 )
+
+
+def unavailable_reason(notice):
+    match = UNAVAILABLE.search(notice)
+    if not match:
+        return None
+    return next(name for name, value in match.groupdict().items() if value)
 
 
 def stop_group(process):
@@ -26,10 +37,25 @@ def stop_group(process):
     process.wait(timeout=5)
 
 
-def run_attempt(args, env, out, err, idle_seconds=150, max_seconds=480):
+def run_attempt(args, env, out, err, idle_seconds=150, max_seconds=480, meta=None):
     """Return success/unavailable/fatal; retry notices cannot hold a runner forever."""
     start = last_progress = time.monotonic()
     sizes = (0, 0)
+
+    def finish(outcome, reason, code=None):
+        if meta is not None:
+            meta.clear()
+            meta.update(
+                outcome=outcome,
+                reason=reason,
+                exit_code=code,
+                signal=-code if code is not None and code < 0 else None,
+                stdout_bytes=sizes[0],
+                stderr_bytes=sizes[1],
+                seconds=round(time.monotonic() - start, 3),
+            )
+        return outcome
+
     with out.open("wb") as stdout, err.open("wb") as stderr:
         process = subprocess.Popen(
             args, env=env, stdout=stdout, stderr=stderr, start_new_session=True
@@ -47,14 +73,28 @@ def run_attempt(args, env, out, err, idle_seconds=150, max_seconds=480):
                 with err.open("rb") as stream:
                     stream.seek(max(0, current[1] - 16384))
                     notice = stream.read().decode(errors="replace")
-                unavailable = bool(UNAVAILABLE.search(notice))
+                reason = unavailable_reason(notice)
                 if code is not None:
                     if code == 0 and current[0] > 0:
-                        return "success"
-                    return "unavailable" if unavailable and current[0] == 0 else "fatal"
-                if unavailable:
-                    return "unavailable" if current[0] == 0 else "fatal"
-                if now - last_progress >= idle_seconds or now - start >= max_seconds:
-                    return "unavailable" if current[0] == 0 else "fatal"
+                        return finish("success", "completed", code)
+                    if reason and current[0] == 0:
+                        return finish("unavailable", reason, code)
+                    if current[0] > 0:
+                        return finish("fatal", "partial-output", code)
+                    if code == 0:
+                        return finish("fatal", "empty-output", code)
+                    return finish("fatal", "unclassified-failure", code)
+                if reason:
+                    if current[0] == 0:
+                        return finish("unavailable", reason, None)
+                    return finish("fatal", "partial-output", None)
+                if now - last_progress >= idle_seconds:
+                    if current[0] == 0:
+                        return finish("unavailable", "idle-timeout", None)
+                    return finish("fatal", "partial-output", None)
+                if now - start >= max_seconds:
+                    if current[0] == 0:
+                        return finish("unavailable", "max-timeout", None)
+                    return finish("fatal", "partial-output", None)
         finally:
             stop_group(process)

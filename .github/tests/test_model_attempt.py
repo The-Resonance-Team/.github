@@ -31,6 +31,21 @@ class ProcessTests(unittest.TestCase):
             )
             return outcome, time.monotonic() - started
 
+    def run_script_with_meta(self, source, idle=0.35):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            meta = {}
+            outcome = attempt.run_attempt(
+                [sys.executable, "-c", source],
+                dict(os.environ),
+                root / "out",
+                root / "err",
+                idle_seconds=idle,
+                max_seconds=2,
+                meta=meta,
+            )
+            return outcome, meta
+
     def test_successful_response(self):
         self.assertEqual(self.run_script("print('report')")[0], "success")
 
@@ -40,6 +55,16 @@ class ProcessTests(unittest.TestCase):
         )
         self.assertEqual(outcome, "unavailable")
         self.assertLess(seconds, 3)
+
+    def test_free_usage_limit_is_provider_unavailable(self):
+        source = (
+            "import sys; print('Error: Free usage limit reached. Connect a provider or "
+            "subscribe to OpenCode Go to keep going, or switch models.', file=sys.stderr)"
+        )
+        outcome, meta = self.run_script_with_meta(source)
+        self.assertEqual(outcome, "unavailable")
+        self.assertEqual(meta["reason"], "usage_limit")
+        self.assertEqual(meta["exit_code"], 0)
 
     def test_stdout_is_not_used_to_classify_a_provider_failure(self):
         self.assertEqual(
@@ -54,6 +79,27 @@ class ProcessTests(unittest.TestCase):
         self.assertEqual(
             self.run_script("raise ValueError('bad configuration')")[0], "fatal"
         )
+
+    def test_failure_metadata_is_bounded_and_has_no_content(self):
+        outcome, meta = self.run_script_with_meta(
+            "raise ValueError('private provider detail')"
+        )
+        self.assertEqual(outcome, "fatal")
+        self.assertEqual(
+            set(meta),
+            {
+                "outcome",
+                "reason",
+                "exit_code",
+                "signal",
+                "stdout_bytes",
+                "stderr_bytes",
+                "seconds",
+            },
+        )
+        self.assertEqual(meta["reason"], "unclassified-failure")
+        self.assertEqual(meta["exit_code"], 1)
+        self.assertNotIn("private provider detail", repr(meta))
 
     def test_empty_success_is_not_a_review(self):
         self.assertEqual(self.run_script("pass")[0], "fatal")

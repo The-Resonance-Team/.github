@@ -92,7 +92,8 @@ def main():
             ref,
             Path(os.environ["PROMPT_PATH"]).read_text(),
         ]
-        outcome = run_attempt(args, env, out, err)
+        meta = {}
+        outcome = run_attempt(args, env, out, err, meta=meta)
         if outcome != "success" and os.getenv("MODE") == "patch":
             status = subprocess.run(
                 ["git", "status", "--porcelain"],
@@ -105,11 +106,17 @@ def main():
                 outcome = (
                     "fatal"  # Do not repeat a patch after partial working-tree edits.
                 )
+                meta["outcome"] = outcome
+                meta["reason"] = "working-tree-modified"
         if outcome == "success":
             shutil.copyfile(out, report)
         else:
             print(
-                f"attempt {counter}: {outcome}; no request content logged", flush=True
+                f"attempt {counter}: {outcome}; reason={meta.get('reason')} "
+                f"exit={meta.get('exit_code')} signal={meta.get('signal')} "
+                f"stdout={meta.get('stdout_bytes')}B stderr={meta.get('stderr_bytes')}B "
+                f"elapsed={meta.get('seconds')}s; no request content logged",
+                flush=True,
             )
         return outcome
 
