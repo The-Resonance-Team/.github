@@ -114,14 +114,19 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("partial; reason=partial-output", logs)
         self.assertIn("no request content logged", logs)
 
-    def test_partial_free_output_never_authorizes_go(self):
+    def test_partial_free_output_falls_through_to_go_after_all_free(self):
         code, trace, output, logs = self.run_case("partial-no-go")
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 0)
         self.assertEqual(
-            trace, [["attempt", "opencode/first"], ["attempt", "opencode/big-pickle"]]
+            trace,
+            [
+                ["attempt", "opencode/first"],
+                ["attempt", "opencode/big-pickle"],
+                ["go-pick"],
+                ["attempt", "opencode-go/hy4-flash#high"],
+            ],
         )
-        self.assertEqual(output, "")
-        self.assertNotIn("go-pick", repr(trace))
+        self.assertIn("model=opencode-go/hy4-flash\nvariant=high", output)
         self.assertIn("partial; reason=partial-output", logs)
 
     def test_workflow_go_is_late_and_keeps_the_selected_variant(self):

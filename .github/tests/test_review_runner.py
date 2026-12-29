@@ -91,12 +91,25 @@ class RoutingTests(unittest.TestCase):
             ],
         )
 
-    def test_partial_output_never_authorizes_go_fallback(self):
-        with self.assertRaisesRegex(RuntimeError, "partial"):
+    def test_partial_free_output_still_allows_go_after_all_free_routes(self):
+        result, trace = self.route(
+            {
+                ("opencode/first", "key"): "partial",
+                ("opencode/big-pickle", "key"): "unavailable",
+                ("opencode-go/hy4-flash", "key"): "success",
+            },
+            {"key": "opencode-go/hy4-flash"},
+        )
+        self.assertEqual(result, ("opencode-go/hy4-flash", "key"))
+        self.assertEqual(trace[-1], ("attempt", "opencode-go/hy4-flash", "key"))
+
+    def test_partial_go_output_never_retries_another_paid_attempt(self):
+        with self.assertRaisesRegex(RuntimeError, "partial Go"):
             self.route(
                 {
-                    ("opencode/first", "key"): "partial",
+                    ("opencode/first", "key"): "unavailable",
                     ("opencode/big-pickle", "key"): "unavailable",
+                    ("opencode-go/hy4-flash", "key"): "partial",
                 },
                 {"key": "opencode-go/hy4-flash"},
             )

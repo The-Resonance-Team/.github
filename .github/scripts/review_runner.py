@@ -19,7 +19,6 @@ def valid_ref(ref, provider):
 def route(candidates, keys, attempt, go_pick):
     if not keys:
         raise RuntimeError("No available API key")
-    partial = False
     for ref in candidates:
         if not valid_ref(ref, "opencode"):
             raise RuntimeError("Invalid primary model plan")
@@ -27,17 +26,10 @@ def route(candidates, keys, attempt, go_pick):
             outcome = attempt(ref, key)
             if outcome == "success":
                 return ref, key
-            if outcome == "partial":
-                partial = True
-                continue
-            if outcome != "unavailable":
+            if outcome not in ("unavailable", "partial"):
                 raise RuntimeError(
                     "fatal ordinary-model failure; Go fallback not authorized"
                 )
-    if partial:
-        raise RuntimeError(
-            "partial ordinary-model output; Go fallback not authorized"
-        )
     # Go metadata/entitlement is deliberately not read until this point.
     for key in keys:
         try:

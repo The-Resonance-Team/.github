@@ -87,10 +87,11 @@ All shared review and patch entry points default to `model-policy: free-first`:
    lowest score is `opencode-go/hy4-flash`; it is not hard-coded.
 4. If the free stage is exhausted and no Go key/model can run, fail the workflow.
    A catalog/configuration failure does not prove free models unavailable and
-   fails without paid fallback. A partial response is never accepted or posted
-   and never authorizes a Go fallback, while remaining ordinary free routes may
-   still be tried; a partially modified working tree fails the patch immediately.
-   No more expensive Go model is tried.
+   fails without paid fallback. A failed free attempt's partial output is never
+   accepted or posted; remaining ordinary free routes are still tried, and Go is
+   resolved only after every ordinary free route fails. A partially modified
+   working tree fails the patch immediately, and a partial Go attempt is not
+   retried on another paid route. No more expensive Go model is tried.
 
 The policy never selects ordinary Console paid models or enables balance overage.
 It does not change workspace privacy. Set `model-policy: free` to disable Go
