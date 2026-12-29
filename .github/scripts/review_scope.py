@@ -26,6 +26,13 @@ SENSITIVE_DIRS = {
     "terraform",
     "migrations",
     "docker",
+    "helm",
+    "k8s",
+    "kubernetes",
+    "ansible",
+    "deploy",
+    "deployments",
+    "manifests",
     "scripts",
     "tools",
     "ci",
@@ -40,6 +47,8 @@ SENSITIVE_NAMES = {
     "uv.lock",
     "poetry.lock",
     "pyproject.toml",
+    "pipfile",
+    "pipfile.lock",
     "cargo.toml",
     "cargo.lock",
     "go.mod",
@@ -48,6 +57,15 @@ SENSITIVE_NAMES = {
     "gemfile.lock",
     "composer.json",
     "composer.lock",
+    ".gitlab-ci.yml",
+    ".gitlab-ci.yaml",
+    "docker-compose.yml",
+    "docker-compose.yaml",
+    "compose.yml",
+    "compose.yaml",
+    "helmfile.yaml",
+    "helmfile.yml",
+    "chart.yaml",
     ".npmrc",
     ".gitmodules",
     ".gitconfig",
@@ -55,7 +73,8 @@ SENSITIVE_NAMES = {
 # Underscores are identifier separators, not word boundaries: allow them on
 # either side so snake_case and UPPER_CASE names (is_admin, ACCESS_TOKEN) match.
 RISKY_TEXT = re.compile(
-    r"(?<![a-z0-9])(auth\w*|permission\w*|isadmin|admin\w*|secret\w*|password\w*|token\w*|bearer|"
+    r"(?<![a-z0-9])(auth\w*|permission\w*|isadmin|admin\w*|secret\w*|password\w*|token\w*|"
+    r"key\w*|credential\w*|id_rsa|bearer|"
     r"csrf|cors|sudo|chmod|curl|wget|eval|exec\w*|spawn\w*|bypass\w*|tls|ssl)(?![a-z0-9])",
     re.IGNORECASE,
 )
@@ -76,6 +95,10 @@ def sensitive_text(text):
 
 def count(value):
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def sensitive_mode(mode):
+    return mode is not None and str(mode) != "100644"
 
 
 def sensitive(path):
@@ -100,7 +123,7 @@ def sensitive(path):
     ):
         return True
     if name in SENSITIVE_NAMES or name.startswith(
-        (".env", "dockerfile", "requirements")
+        (".env", "dockerfile", "docker-compose", "compose.", "requirements", "pipfile")
     ):
         return True
     if name.endswith(
@@ -148,6 +171,10 @@ def should_review(pr, files, max_lines=10, force=False, expected_head=""):
             return True, "structural or unknown file change"
         if sensitive(entry.get("filename")):
             return True, "sensitive path"
+        if sensitive_mode(entry.get("mode")) or sensitive_mode(
+            entry.get("previous_mode")
+        ):
+            return True, "executable or non-regular file"
         patch = entry.get("patch")
         if not isinstance(patch, str) or not patch.startswith("@@"):
             return True, "text patch unavailable"
@@ -173,6 +200,53 @@ def api(endpoint):
         ["gh", "api", endpoint], capture_output=True, text=True, check=True, timeout=20
     )
     return json.loads(result.stdout)
+
+
+def tree_modes(repo, ref):
+    tree = api(f"repos/{repo}/git/trees/{ref}?recursive=1")
+    if (
+        not isinstance(tree, dict)
+        or tree.get("truncated")
+        or not isinstance(tree.get("tree"), list)
+    ):
+        return None
+    modes = {}
+    for item in tree["tree"]:
+        if (
+            isinstance(item, dict)
+            and item.get("type") == "blob"
+            and isinstance(item.get("path"), str)
+            and isinstance(item.get("mode"), str)
+        ):
+            modes[item["path"]] = item["mode"]
+    return modes
+
+
+def add_tree_modes(repo, pr, files):
+    head = pr.get("head")
+    base = pr.get("base")
+    head_sha = head.get("sha") if isinstance(head, dict) else None
+    base_sha = base.get("sha") if isinstance(base, dict) else None
+    if (
+        not isinstance(head_sha, str)
+        or not head_sha
+        or not isinstance(base_sha, str)
+        or not base_sha
+    ):
+        raise ValueError("commit modes unavailable")
+    head_modes = tree_modes(repo, head_sha)
+    base_modes = tree_modes(repo, base_sha)
+    if head_modes is None or base_modes is None:
+        raise ValueError("file modes unavailable")
+    for entry in files:
+        if not isinstance(entry, dict):
+            continue
+        filename = entry.get("filename")
+        previous = entry.get("previous_filename") or filename
+        if "mode" not in entry:
+            entry["mode"] = head_modes.get(filename, "unknown")
+        if "previous_mode" not in entry:
+            entry["previous_mode"] = base_modes.get(previous, "unknown")
 
 
 def main():
@@ -201,6 +275,12 @@ def main():
                 and 1 <= counts[2] <= MAX_FILES
             ):
                 files = api(endpoint + "/files?per_page=100")
+                if isinstance(files, list) and any(
+                    isinstance(entry, dict)
+                    and ("mode" not in entry or "previous_mode" not in entry)
+                    for entry in files
+                ):
+                    add_tree_modes(repo, pr, files)
             decision = should_review(
                 pr, files, max_lines, expected_head=os.getenv("EXPECTED_HEAD", "")
             )

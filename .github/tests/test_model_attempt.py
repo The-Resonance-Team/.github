@@ -73,6 +73,18 @@ class ProcessTests(unittest.TestCase):
         self.assertEqual(meta["reason"], "usage_limit")
         self.assertEqual(meta["exit_code"], 0)
 
+    def test_unrecognized_error_does_not_mask_later_provider_error(self):
+        source = (
+            "import sys; print("
+            + repr(ERROR + "Unexpected tool failure.")
+            + ", file=sys.stderr); print("
+            + repr(ERROR + "Free usage limit reached. Connect a provider.")
+            + ", file=sys.stderr, flush=True); raise SystemExit(1)"
+        )
+        outcome, meta = self.run_script_with_meta(source)
+        self.assertEqual(outcome, "unavailable")
+        self.assertEqual(meta["reason"], "usage_limit")
+
     def test_console_reconnect_error_is_provider_unavailable(self):
         source = (
             "import sys; print("

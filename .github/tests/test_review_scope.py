@@ -28,6 +28,8 @@ def change(lines=2, path="docs/usage.md"):
     entry = {
         "filename": path,
         "status": "modified",
+        "mode": "100644",
+        "previous_mode": "100644",
         "additions": added,
         "deletions": deleted,
     }
@@ -76,6 +78,13 @@ class ScopeTests(unittest.TestCase):
             "scripts/deploy.py",
             ".env.production",
             "Dockerfile",
+            ".gitlab-ci.yml",
+            "docker-compose.yml",
+            "compose.yaml",
+            "helm/values.yaml",
+            "k8s/deployment.yaml",
+            "Pipfile",
+            "Pipfile.lock",
         ):
             with self.subTest(path=name):
                 self.assertTrue(scope.should_review(*change(1, name))[0])
@@ -100,6 +109,11 @@ class ScopeTests(unittest.TestCase):
             "+userPasswordHash = hash",
             "+OAuthToken = value",
             "+getAdminRole()",
+            "+APIKey = '...'",
+            "+api_key = '...'",
+            "+private_key = '...'",
+            "+credential = '...'",
+            "+id_rsa = '...'",
         ):
             with self.subTest(line=line):
                 pr, files = change()
@@ -117,6 +131,16 @@ class ScopeTests(unittest.TestCase):
             pr, files = change()
             files[0]["patch"] = value
             self.assertTrue(scope.should_review(pr, files)[0])
+
+    def test_executable_or_non_regular_modes_review(self):
+        for mode in ("100755", "120000", "160000", "unknown"):
+            with self.subTest(mode=mode):
+                pr, files = change()
+                files[0]["mode"] = mode
+                self.assertTrue(scope.should_review(pr, files)[0])
+                pr, files = change()
+                files[0]["previous_mode"] = mode
+                self.assertTrue(scope.should_review(pr, files)[0])
 
     def test_added_removed_and_renamed_files_review(self):
         for status in ("added", "removed", "renamed", "copied"):
@@ -179,6 +203,55 @@ class ScopeTests(unittest.TestCase):
             ):
                 self.assertEqual(scope.main(), 0)
             self.assertIn("run=false", output.read_text())
+
+    def test_cli_checks_git_tree_modes_when_file_entries_omit_them(self):
+        pr, files = change()
+        pr["base"] = {"sha": "base"}
+        files[0].pop("mode")
+        files[0].pop("previous_mode")
+        trees = [
+            {"tree": [{"path": "docs/usage.md", "type": "blob", "mode": "100644"}]},
+            {"tree": [{"path": "docs/usage.md", "type": "blob", "mode": "100644"}]},
+        ]
+        for modes, expected in (
+            (trees, "run=false"),
+            (
+                [
+                    {
+                        "tree": [
+                            {
+                                "path": "docs/usage.md",
+                                "type": "blob",
+                                "mode": "100755",
+                            }
+                        ]
+                    },
+                    trees[1],
+                ],
+                "run=true",
+            ),
+        ):
+            with self.subTest(expected=expected), tempfile.TemporaryDirectory() as folder:
+                output = Path(folder) / "output"
+                env = {
+                    "GITHUB_REPOSITORY": "owner/repo",
+                    "PR_NUMBER": "1",
+                    "GITHUB_OUTPUT": str(output),
+                }
+                with (
+                    patch.dict(os.environ, env, clear=True),
+                    patch.object(
+                        scope,
+                        "api",
+                        side_effect=[
+                            copy.deepcopy(pr),
+                            copy.deepcopy(files),
+                            *modes,
+                        ],
+                    ),
+                ):
+                    self.assertEqual(scope.main(), 0)
+                self.assertIn(expected, output.read_text())
 
 
 if __name__ == "__main__":

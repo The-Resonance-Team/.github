@@ -37,6 +37,17 @@ class MigrationTests(unittest.TestCase):
         result, _ = migration.migrate(source, 1)
         self.assertEqual(migration.migrate(result, 1), (result, 0))
 
+    def test_already_v2_requires_actual_migrated_event_list(self):
+        source = (
+            "on:\n  pull_request:\n"
+            "    # synchronize converted_to_draft\n"
+            "    types: [opened, ready_for_review, reopened]\n"
+            "jobs:\n"
+            f"  review:\n    uses: {PREFIX}ai-review.yml@v2\n"
+        )
+        with self.assertRaisesRegex(ValueError, "automatic PR event list"):
+            migration.migrate(source, 1)
+
     def test_failure_suppression_requires_manual_review(self):
         source = (
             BASE + f"    uses: {PREFIX}ai-review.yml@v1\n    continue-on-error: true\n"

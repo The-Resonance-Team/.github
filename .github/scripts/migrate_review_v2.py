@@ -13,18 +13,21 @@ REF = re.compile(
 EVENTS = re.compile(
     r"(^[ \t]+types: )\[opened, ready_for_review, reopened\]", re.MULTILINE
 )
+MIGRATED_EVENTS = re.compile(
+    r"(^[ \t]+types: )\[opened, synchronize, ready_for_review, reopened, converted_to_draft\]",
+    re.MULTILINE,
+)
+FAILURE_SUPPRESSION = re.compile(r"continue-on-error:[ \t]*true")
 
 
 def migrate(text, expected):
     matches = list(REF.finditer(text))
     migrated_ref = re.compile(REF.pattern.split(r"@(?:v1")[0] + r"@v2\b")
-    if (
-        not matches
-        and expected > 0
-        and len(migrated_ref.findall(text)) == expected
-        and "synchronize" in text
-        and "converted_to_draft" in text
-    ):
+    if not matches and expected > 0 and len(migrated_ref.findall(text)) == expected:
+        if len(MIGRATED_EVENTS.findall(text)) != 1:
+            raise ValueError("expected exactly one automatic PR event list")
+        if FAILURE_SUPPRESSION.search(text):
+            raise ValueError("caller hides workflow failures; requires manual review")
         return text, 0
     if len(matches) != expected or expected < 1:
         raise ValueError("AI-review reference count differs from inspected inventory")
@@ -35,7 +38,7 @@ def migrate(text, expected):
     )
     if event_count != 1:
         raise ValueError("expected exactly one automatic PR event list")
-    if re.search(r"continue-on-error:[ \t]*true", updated):
+    if FAILURE_SUPPRESSION.search(updated):
         raise ValueError("caller hides workflow failures; requires manual review")
     return updated, len(matches)
 

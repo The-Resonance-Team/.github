@@ -36,8 +36,10 @@ def classify_message(message):
 def unavailable_reason(notice):
     for line in notice.splitlines():
         if line.startswith(ERROR_PREFIX):
-            return classify_message(line[len(ERROR_PREFIX) :])
-        if line.startswith(RETRY_PREFIX):
+            reason = classify_message(line[len(ERROR_PREFIX) :])
+            if reason:
+                return reason
+        elif line.startswith(RETRY_PREFIX):
             return classify_message(line[len(RETRY_PREFIX) :]) or "retry"
     return None
 
