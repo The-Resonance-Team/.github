@@ -71,9 +71,12 @@ class ProcessTests(unittest.TestCase):
             self.run_script("print('review text about rate limit')")[0], "success"
         )
 
-    def test_partial_work_never_authorizes_paid_fallback(self):
+    def test_partial_work_is_not_a_completed_review(self):
         source = "import sys,time; print('started review',flush=True); print('Rate limit exceeded',file=sys.stderr,flush=True); time.sleep(60)"
-        self.assertEqual(self.run_script(source)[0], "fatal")
+        outcome, meta = self.run_script_with_meta(source)
+        self.assertEqual(outcome, "partial")
+        self.assertEqual(meta["reason"], "partial-output")
+        self.assertGreater(meta["stdout_bytes"], 0)
 
     def test_unknown_failure_is_fatal(self):
         self.assertEqual(

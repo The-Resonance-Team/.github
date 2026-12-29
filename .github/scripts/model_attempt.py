@@ -79,6 +79,8 @@ def run_attempt(args, env, out, err, idle_seconds=150, max_seconds=480, meta=Non
                         return finish("success", "completed", code)
                     if reason and current[0] == 0:
                         return finish("unavailable", reason, code)
+                    if reason and current[0] > 0:
+                        return finish("partial", "partial-output", code)
                     if current[0] > 0:
                         return finish("fatal", "partial-output", code)
                     if code == 0:
@@ -87,7 +89,7 @@ def run_attempt(args, env, out, err, idle_seconds=150, max_seconds=480, meta=Non
                 if reason:
                     if current[0] == 0:
                         return finish("unavailable", reason, None)
-                    return finish("fatal", "partial-output", None)
+                    return finish("partial", "partial-output", None)
                 if now - last_progress >= idle_seconds:
                     if current[0] == 0:
                         return finish("unavailable", "idle-timeout", None)

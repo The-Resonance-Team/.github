@@ -17,8 +17,12 @@ if name=='opencode':
  ref=sys.argv[sys.argv.index('--model')+1]
  with trace.open('a') as out:out.write(json.dumps(['attempt',ref])+'\\n')
  case=os.environ['CASE']
- if case=='free-success' or (case in ('next-free','next-free-limit') and ref=='opencode/big-pickle') or ref.startswith('opencode-go/'):
+ if case=='free-success' or (case in ('next-free','next-free-limit','partial-next-free') and ref=='opencode/big-pickle') or ref.startswith('opencode-go/'):
   print('review report',flush=True)
+ elif case in ('partial-next-free','partial-no-go') and ref=='opencode/first':
+  print('partial review text',flush=True)
+  print('retrying (attempt 2): Rate limit exceeded',file=sys.stderr,flush=True)
+  time.sleep(60)
  elif case in ('free-limit','next-free-limit'):
   print('Error: Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.',file=sys.stderr,flush=True)
  else:
@@ -99,6 +103,26 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("reason=usage_limit", logs)
         self.assertIn("exit=0", logs)
         self.assertIn("no request content logged", logs)
+
+    def test_partial_free_output_continues_to_later_free_route(self):
+        code, trace, output, logs = self.run_case("partial-next-free")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            trace, [["attempt", "opencode/first"], ["attempt", "opencode/big-pickle"]]
+        )
+        self.assertIn("model=opencode/big-pickle", output)
+        self.assertIn("partial; reason=partial-output", logs)
+        self.assertIn("no request content logged", logs)
+
+    def test_partial_free_output_never_authorizes_go(self):
+        code, trace, output, logs = self.run_case("partial-no-go")
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            trace, [["attempt", "opencode/first"], ["attempt", "opencode/big-pickle"]]
+        )
+        self.assertEqual(output, "")
+        self.assertNotIn("go-pick", repr(trace))
+        self.assertIn("partial; reason=partial-output", logs)
 
     def test_workflow_go_is_late_and_keeps_the_selected_variant(self):
         code, trace, output, _ = self.run_case("all-free-unavailable")

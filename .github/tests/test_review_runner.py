@@ -75,6 +75,32 @@ class RoutingTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "fatal"):
             self.route({("opencode/first", "key"): "fatal"})
 
+    def test_partial_free_output_still_tries_later_free_routes(self):
+        result, trace = self.route(
+            {
+                ("opencode/first", "key"): "partial",
+                ("opencode/big-pickle", "key"): "success",
+            }
+        )
+        self.assertEqual(result, ("opencode/big-pickle", "key"))
+        self.assertEqual(
+            trace,
+            [
+                ("attempt", "opencode/first", "key"),
+                ("attempt", "opencode/big-pickle", "key"),
+            ],
+        )
+
+    def test_partial_output_never_authorizes_go_fallback(self):
+        with self.assertRaisesRegex(RuntimeError, "partial"):
+            self.route(
+                {
+                    ("opencode/first", "key"): "partial",
+                    ("opencode/big-pickle", "key"): "unavailable",
+                },
+                {"key": "opencode-go/hy4-flash"},
+            )
+
     def test_no_go_after_free_exhaustion_is_a_real_failure(self):
         with self.assertRaisesRegex(RuntimeError, "No available"):
             self.route(
