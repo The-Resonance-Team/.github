@@ -21,12 +21,12 @@ if name=='opencode':
   print('review report',flush=True)
  elif case in ('partial-next-free','partial-no-go') and ref=='opencode/first':
   print('partial review text',flush=True)
-  print('retrying (attempt 2): Rate limit exceeded',file=sys.stderr,flush=True)
+  print('\\x1b[93m\\x1b[1m! \\x1b[0mretrying (attempt 2): Rate limit exceeded',file=sys.stderr,flush=True)
   time.sleep(60)
  elif case in ('free-limit','next-free-limit'):
-  print('Error: Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.',file=sys.stderr,flush=True)
+  print('\\x1b[91m\\x1b[1mError: \\x1b[0mFree usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.',file=sys.stderr,flush=True)
  else:
-  print('retrying (attempt 2): Rate limit exceeded',file=sys.stderr,flush=True)
+  print('\\x1b[93m\\x1b[1m! \\x1b[0mretrying (attempt 2): Rate limit exceeded',file=sys.stderr,flush=True)
   time.sleep(60)
 elif sys.argv[1].endswith('go-fallback.ts'):
  with trace.open('a') as out:out.write(json.dumps(['go-pick'])+'\\n')
@@ -111,7 +111,7 @@ class WorkflowTests(unittest.TestCase):
             trace, [["attempt", "opencode/first"], ["attempt", "opencode/big-pickle"]]
         )
         self.assertIn("model=opencode/big-pickle", output)
-        self.assertIn("partial; reason=partial-output", logs)
+        self.assertIn("partial; reason=partial-output:rate_limit", logs)
         self.assertIn("no request content logged", logs)
 
     def test_partial_free_output_falls_through_to_go_after_all_free(self):

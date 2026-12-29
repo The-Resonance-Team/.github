@@ -76,9 +76,11 @@ All shared review and patch entry points default to `model-policy: free-first`:
    `opencode-go/*` promotions do not jump ahead of ordinary free models.
 2. Try the ordinary free models across the configured keys. A successful free
    run never checks Go entitlement or invokes a Go model. The supervisor reads
-   provider retry notices from stderr only; a rate-limit retry with no response
-   is stopped so the next free route can run. Private attempt servers and their
-   process groups are stopped, not the runner or another job's OpenCode server.
+   only OpenCode's ANSI-prefixed Error/retry status lines, never raw stderr tool
+   commands or tool output (which include the diff and file contents); a
+   rate-limit retry with no response is stopped so the next free route can run.
+   Private attempt servers and their process groups are stopped, not the runner
+   or another job's OpenCode server.
 3. **Only when all ordinary free routes are unavailable**, resolve the cheapest
    eligible included Go model for a key with active Go access. Rank current prices
    by one million cold input plus one million output tokens. Models need tools,

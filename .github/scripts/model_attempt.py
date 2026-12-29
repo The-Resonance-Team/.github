@@ -19,12 +19,27 @@ UNAVAILABLE = re.compile(
     re.IGNORECASE,
 )
 
+# OpenCode prints its own status lines with these exact ANSI prefixes. Tool
+# commands and their raw output also go to stderr, so scanning raw stderr would
+# classify PR text or file contents as provider failures.
+ERROR_PREFIX = "\x1b[91m\x1b[1mError: \x1b[0m"
+RETRY_PREFIX = "\x1b[93m\x1b[1m! \x1b[0mretrying "
 
-def unavailable_reason(notice):
-    match = UNAVAILABLE.search(notice)
+
+def classify_message(message):
+    match = UNAVAILABLE.search(message)
     if not match:
         return None
     return next(name for name, value in match.groupdict().items() if value)
+
+
+def unavailable_reason(notice):
+    for line in notice.splitlines():
+        if line.startswith(ERROR_PREFIX):
+            return classify_message(line[len(ERROR_PREFIX) :])
+        if line.startswith(RETRY_PREFIX):
+            return classify_message(line[len(RETRY_PREFIX) :]) or "retry"
+    return None
 
 
 def stop_group(process):
@@ -38,7 +53,7 @@ def stop_group(process):
 
 
 def run_attempt(args, env, out, err, idle_seconds=150, max_seconds=480, meta=None):
-    """Return success/unavailable/fatal; retry notices cannot hold a runner forever."""
+    """Return success/unavailable/partial/fatal; retry notices cannot hold a runner forever."""
     start = last_progress = time.monotonic()
     sizes = (0, 0)
 
@@ -80,7 +95,7 @@ def run_attempt(args, env, out, err, idle_seconds=150, max_seconds=480, meta=Non
                     if reason and current[0] == 0:
                         return finish("unavailable", reason, code)
                     if reason and current[0] > 0:
-                        return finish("partial", "partial-output", code)
+                        return finish("partial", f"partial-output:{reason}", code)
                     if current[0] > 0:
                         return finish("fatal", "partial-output", code)
                     if code == 0:
@@ -89,7 +104,7 @@ def run_attempt(args, env, out, err, idle_seconds=150, max_seconds=480, meta=Non
                 if reason:
                     if current[0] == 0:
                         return finish("unavailable", reason, None)
-                    return finish("partial", "partial-output", None)
+                    return finish("partial", f"partial-output:{reason}", None)
                 if now - last_progress >= idle_seconds:
                     if current[0] == 0:
                         return finish("unavailable", "idle-timeout", None)

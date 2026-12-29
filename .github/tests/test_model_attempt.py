@@ -15,6 +15,9 @@ SPEC = importlib.util.spec_from_file_location(
 attempt = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(attempt)
 
+ERROR = "\x1b[91m\x1b[1mError: \x1b[0m"
+RETRY = "\x1b[93m\x1b[1m! \x1b[0mretrying "
+
 
 class ProcessTests(unittest.TestCase):
     def run_script(self, source, idle=0.35):
@@ -50,21 +53,44 @@ class ProcessTests(unittest.TestCase):
         self.assertEqual(self.run_script("print('report')")[0], "success")
 
     def test_actual_rate_limit_retry_cannot_hold_the_runner(self):
-        outcome, seconds = self.run_script(
-            "import sys,time; print('! retrying (attempt 2): Rate limit exceeded. Please try again later.', file=sys.stderr, flush=True); time.sleep(60)"
+        source = (
+            "import sys,time; "
+            "print(" + repr(RETRY + "(attempt 2): Rate limit exceeded. Please try again later.") + ", file=sys.stderr, flush=True); "
+            "time.sleep(60)"
         )
+        outcome, seconds = self.run_script(source)
         self.assertEqual(outcome, "unavailable")
         self.assertLess(seconds, 3)
 
-    def test_free_usage_limit_is_provider_unavailable(self):
+    def test_free_usage_limit_error_is_provider_unavailable(self):
         source = (
-            "import sys; print('Error: Free usage limit reached. Connect a provider or "
-            "subscribe to OpenCode Go to keep going, or switch models.', file=sys.stderr)"
+            "import sys; print("
+            + repr(ERROR + "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.")
+            + ", file=sys.stderr)"
         )
         outcome, meta = self.run_script_with_meta(source)
         self.assertEqual(outcome, "unavailable")
         self.assertEqual(meta["reason"], "usage_limit")
         self.assertEqual(meta["exit_code"], 0)
+
+    def test_raw_stderr_tool_output_is_not_a_provider_failure(self):
+        source = (
+            "import sys; print('> build · model', file=sys.stderr); "
+            "print('$ cat note.txt', file=sys.stderr); "
+            "print('usage limit quota overloaded rate limit', file=sys.stderr); "
+            "print('Rate limit exceeded', flush=True)"
+        )
+        outcome, meta = self.run_script_with_meta(source)
+        self.assertEqual(outcome, "success")
+
+    def test_plain_error_text_is_not_a_provider_failure(self):
+        source = (
+            "import sys; print('Error: Free usage limit reached. quota', file=sys.stderr); "
+            "raise SystemExit(1)"
+        )
+        outcome, meta = self.run_script_with_meta(source)
+        self.assertEqual(outcome, "fatal")
+        self.assertEqual(meta["reason"], "unclassified-failure")
 
     def test_stdout_is_not_used_to_classify_a_provider_failure(self):
         self.assertEqual(
@@ -72,10 +98,14 @@ class ProcessTests(unittest.TestCase):
         )
 
     def test_partial_work_is_not_a_completed_review(self):
-        source = "import sys,time; print('started review',flush=True); print('Rate limit exceeded',file=sys.stderr,flush=True); time.sleep(60)"
+        source = (
+            "import sys,time; print('started review',flush=True); "
+            "print(" + repr(RETRY + "(attempt 2): Rate limit exceeded") + ", file=sys.stderr, flush=True); "
+            "time.sleep(60)"
+        )
         outcome, meta = self.run_script_with_meta(source)
         self.assertEqual(outcome, "partial")
-        self.assertEqual(meta["reason"], "partial-output")
+        self.assertEqual(meta["reason"], "partial-output:rate_limit")
         self.assertGreater(meta["stdout_bytes"], 0)
 
     def test_unknown_failure_is_fatal(self):
@@ -120,7 +150,8 @@ class ProcessTests(unittest.TestCase):
                 "import subprocess,sys,time,pathlib; "
                 "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']); "
                 f"pathlib.Path({str(pidfile)!r}).write_text(str(child.pid)); "
-                "print('Rate limit exceeded',file=sys.stderr,flush=True); time.sleep(60)"
+                "print(" + repr(RETRY + "(attempt 2): Rate limit exceeded") + ", file=sys.stderr, flush=True); "
+                "time.sleep(60)"
             )
             result = attempt.run_attempt(
                 [sys.executable, "-c", source],
