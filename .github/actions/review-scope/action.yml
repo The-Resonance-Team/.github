@@ -1,0 +1,38 @@
+name: AI review scope
+description: Retain review unless a small non-sensitive text change is confirmed
+inputs:
+  pr-number:
+    description: Pull request number
+    required: true
+  head-sha:
+    description: Head selected by the review gate
+    required: true
+  max-lines:
+    description: Maximum added plus deleted lines to skip; zero disables filtering
+    default: "10"
+  force:
+    description: Explicit review requests bypass filtering
+    default: "false"
+  github-token:
+    description: Read-only pull request API token
+    required: true
+outputs:
+  run:
+    description: Whether AI review should run
+    value: ${{ steps.scope.outputs.run }}
+  reason:
+    description: Scope decision without pull request content
+    value: ${{ steps.scope.outputs.reason }}
+runs:
+  using: composite
+  steps:
+    - id: scope
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        EXPECTED_HEAD: ${{ inputs.head-sha }}
+        MAX_LINES: ${{ inputs.max-lines }}
+        FORCE_REVIEW: ${{ inputs.force }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: python3 "$ACTION_PATH/../../scripts/review_scope.py"

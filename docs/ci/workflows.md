@@ -60,21 +60,16 @@ jobs:
 | `release-npm.yml` | push tags `v*` | Tag must equal `v` + package.json version; publishes with provenance and creates the GitHub release |
 | `deploy-workers.yml` | push main or dispatch | Runs in the caller's `environment`; needs Cloudflare secrets |
 
-## AI review
+## AI review (v2)
 
 | Workflow | Trigger it on | Notes |
 |---|---|---|
-| `ai-review.yml` | pull_request (opened, ready_for_review, reopened), `/review` comment, workflow_dispatch | OpenCode reviews the PR on an auto-picked free model: one batched inline review plus a sticky summary with severity counts, a findings table and a coverage line. Draft and fork PRs are skipped |
+| `ai-review.yml` | pull_request (opened, synchronize, ready_for_review, reopened, converted_to_draft), `/review` comment, workflow_dispatch | OpenCode reviews with the cheapest eligible included Go model. Drafts, forks, and confirmed small non-sensitive text changes are skipped |
 | `ai-review-patch.yml` | called as a second job after a review | Opt-in fix commit on the reviewed commit, pushed to the PR branch. The caller job grants `contents: write`; same-repo PRs only |
 
-The model and reasoning variant are picked at run time: free `opencode-go`
-models first (they do not draw on the shared free quota), then `opencode`
-free models; the variant follows the diff size and is clamped to what the
-model supports. Override with the `model`/`variant` inputs, e.g.
-`model: ${{ vars.OPENCODE_MODEL }}`.
-
-Callers can opt into `model-policy: go-cheapest`. This requires a valid key
-covered by Go and selects a tool-capable chat model with a positive included
+The shared review workflow, patch workflow, composite action, and picker all
+default to `model-policy: go-cheapest`. This requires a valid key covered by
+Go and selects a tool-capable chat model with a positive included
 Go allowance, no training, and no restricted or Global-only region requirement.
 It ranks current Go prices by the sum of one million cold input tokens and one
 million output tokens. Unknown, negative, or non-finite prices are rejected.
@@ -82,11 +77,32 @@ The current lowest score is `opencode-go/hy4-flash`; it is not hard-coded.
 
 This policy never falls back to free training promotions or ordinary Console
 paid models. It does not enable balance overage or change workspace privacy.
-Missing Go access or an eligible model fails closed. Explicit `model` overrides
-still win. The default remains `free`, so other callers do not opt into paid Go.
+Missing Go access or an eligible model fails the workflow, including when an
+explicit `model` override is supplied. Overrides must qualify as included Go
+models. The variant follows diff size and is clamped to the model's efforts.
+Review failures are not hidden by `continue-on-error`. Review and patch jobs
+default to a 12-minute timeout; callers can override the bound.
+
+The small-change filter runs before checkout, key retrieval, and model use. It
+skips automatic review only when the current PR diff has 1–10 added plus deleted
+lines across at most two modified files with complete, consistent text patches.
+Added, removed, renamed, binary, or unknown changes remain reviewable. Workflow,
+auth, security, permission, dependency, executable, and infrastructure paths or
+sensitive changed text always retain review. Unavailable metadata and head races
+also retain review; the filter is conservative, not a security proof.
+
+Use `small-change-max-lines: 0` to disable the filter or `force-review: true`
+to override it. Authorized `/review` comments and manual dispatches always
+review, even for a small change. Callers must include `synchronize` so a later
+push is evaluated again; the threshold applies to the PR diff, not just that push.
+
+**Migration:** these defaults require `ai-review.yml@v2` and
+`ai-review-patch.yml@v2`. `v1` remains at its legacy free/advisory behavior. Other
+CI profiles can remain on `v1`. The explicit `free` compatibility policy is not
+the v2 default and is not a fallback when a Go review fails.
 
 Big Pickle is currently free for a limited time, not permanently free, and its
-free-period data may be used to improve the model. The default free policy
+free-period data may be used to improve the model. The v1 free policy
 ranks releases newest first and caps the candidate output at ten; an older
 free model can therefore be omitted. See the current
 [Console model terms](https://opencode.ai/docs/console/models/).
@@ -261,7 +277,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   review:
-    uses: The-Resonance-Team/.github/.github/workflows/ai-review.yml@v1
+    uses: The-Resonance-Team/.github/.github/workflows/ai-review.yml@v2
     with:
       pr-number: ${{ inputs.pr }}
       # model: ${{ vars.OPENCODE_MODEL }}
@@ -277,7 +293,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: The-Resonance-Team/.github/.github/workflows/ai-review-patch.yml@v1
+    uses: The-Resonance-Team/.github/.github/workflows/ai-review-patch.yml@v2
     with:
       pr-number: ${{ needs.review.outputs.pr }}
       head-sha: ${{ needs.review.outputs.head-sha }}

@@ -279,6 +279,7 @@ test("a Go pick prefers zero retention and the larger included allowance", () =>
         }),
       ],
       "high",
+      "free",
     ),
   ).toBe("opencode-go/large-allowance");
 });
@@ -324,6 +325,7 @@ test("training, region-limited, Global-only, and toolless Go models never qualif
         }),
       ],
       "high",
+      "free",
     ),
   ).toBeNull();
 });
@@ -396,11 +398,12 @@ test("a paid Go model is never picked, only a zero-price one", () => {
     go: { training: false, limited_regions: false },
     cost: { text: { input: { price: 1 } } },
   };
-  expect(selectGoModel([base])).toBeNull();
+  expect(selectGoModel([base], undefined, "free")).toBeNull();
   expect(
-    selectGoModel([
-      base,
-      { ...base, id: "free", cost: { text: { input: { price: 0 } } } },
-    ]),
+    selectGoModel(
+      [base, { ...base, id: "free", cost: { text: { input: { price: 0 } } } }],
+      undefined,
+      "free",
+    ),
   ).toBe("opencode-go/free");
 });

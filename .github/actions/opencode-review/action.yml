@@ -1,6 +1,6 @@
 name: OpenCode review
 description: >-
-  Install OpenCode, pick a free model and reasoning variant, run a PR review
+  Install OpenCode, pick the cheapest included Go model and reasoning variant, run a PR review
   with API-key rotation, or patch the PR from an existing report.
 
 inputs:
@@ -32,8 +32,8 @@ inputs:
     description: Override the automatic model pick (OPENCODE_MODEL)
     default: ""
   model-policy:
-    description: Automatic selection policy; free or go-cheapest (paid Go is opt-in)
-    default: free
+    description: Automatic selection policy; go-cheapest requires active Go access
+    default: go-cheapest
   variant:
     description: Override the automatic reasoning variant (OPENCODE_VARIANT)
     default: ""

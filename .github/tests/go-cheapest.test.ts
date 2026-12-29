@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { selectGoModel, type GoModel } from "../scripts/go-models";
+import {
+  requireGoModel,
+  selectGoModel,
+  type GoModel,
+} from "../scripts/go-models";
 
 function priced(id: string, input: number, output: number): GoModel {
   return {
@@ -102,11 +106,16 @@ test("the Go cost policy preserves tool, privacy, region, and effort checks", ()
   ).toBeNull();
 });
 
-test("existing callers still reject paid models unless the policy is opted in", () => {
-  expect(selectGoModel([priced("hy4-flash", 0.07, 0.281)])).toBeNull();
+test("only the explicit legacy free policy rejects an included paid Go model", () => {
+  expect(
+    selectGoModel([priced("hy4-flash", 0.07, 0.281)], undefined, "free"),
+  ).toBeNull();
+  expect(selectGoModel([priced("hy4-flash", 0.07, 0.281)])).toBe(
+    "opencode-go/hy4-flash",
+  );
 });
 
-test("paid Go selection is an explicit caller input wired to the picker", async () => {
+test("Go cost selection is the shared caller default wired to the picker", async () => {
   const action = await Bun.file(
     `${import.meta.dir}/../actions/opencode-review/action.yml`,
   ).text();
@@ -116,6 +125,72 @@ test("paid Go selection is an explicit caller input wired to the picker", async 
   expect(action).toContain("MODEL_POLICY: ${{ inputs.model-policy }}");
   expect(action).toContain('OPENCODE_MODEL_POLICY="$MODEL_POLICY"');
   expect(workflow).toContain("model-policy: ${{ inputs.model-policy }}");
-  expect(action).toMatch(/model-policy:[\s\S]*?default: free/);
-  expect(workflow).toMatch(/model-policy:[\s\S]*?default: free/);
+  expect(action).toMatch(/model-policy:[\s\S]*?default: go-cheapest/);
+  expect(workflow).toMatch(/model-policy:[\s\S]*?default: go-cheapest/);
+});
+
+test("Go is required before automatic or explicit model selection", async () => {
+  const unused = async () => {
+    throw new Error("must not fetch without a key");
+  };
+  await expect(
+    requireGoModel(undefined, undefined, undefined, unused),
+  ).rejects.toThrow("active Go subscription");
+  const noGo = async () =>
+    new Response(
+      JSON.stringify({
+        error: { message: "OpenCode Go subscription required." },
+      }),
+      { status: 403 },
+    );
+  await expect(
+    requireGoModel("key", undefined, undefined, noGo),
+  ).rejects.toThrow("active Go subscription");
+  await expect(
+    requireGoModel("key", "opencode-go/hy4-flash", undefined, noGo),
+  ).rejects.toThrow("active Go subscription");
+});
+
+test("the strict Go path never falls back to Console promotions", async () => {
+  const fetchModels = async (url: string) =>
+    Response.json(
+      url.endsWith("/usage")
+        ? { usage: {} }
+        : { data: [priced("hy4-flash", 0.07, 0.281)] },
+    );
+  const selected = await requireGoModel(
+    "key",
+    undefined,
+    undefined,
+    fetchModels,
+  );
+  expect(selected.id).toBe("hy4-flash");
+  await expect(
+    requireGoModel("key", "opencode/big-pickle", undefined, fetchModels),
+  ).rejects.toThrow("no eligible included Go model");
+});
+
+test("shared review failures are not hidden and scope precedes model execution", async () => {
+  const workflow = await Bun.file(
+    `${import.meta.dir}/../workflows/ai-review.yml`,
+  ).text();
+  const composite = await Bun.file(
+    `${import.meta.dir}/../actions/opencode-review/action.yml`,
+  ).text();
+  const patch = await Bun.file(
+    `${import.meta.dir}/../workflows/ai-review-patch.yml`,
+  ).text();
+  const picker = await Bun.file(
+    `${import.meta.dir}/../scripts/pick-free-model.ts`,
+  ).text();
+  expect(workflow).not.toContain("continue-on-error: true");
+  for (const body of [workflow, composite, patch]) {
+    expect(body).toMatch(/model-policy:[\s\S]*?default: go-cheapest/);
+  }
+  expect(picker).toContain('|| "go-cheapest"');
+  expect(workflow.indexOf("name: Check review scope")).toBeLessThan(
+    workflow.indexOf("name: Check out the base branch"),
+  );
+  expect(workflow).toContain("steps.scope.outputs.run == 'true'");
+  expect(workflow).toContain("github.event_name != 'pull_request'");
 });

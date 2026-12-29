@@ -1,4 +1,4 @@
-/** Go model eligibility, subscription checks, and opt-in cost ranking. */
+/** Go model eligibility, required subscription checks, and cost ranking. */
 const GO_USAGE_URL = "https://opencode.ai/inference/go/v1/usage";
 const GO_MODELS_URL = "https://opencode.ai/inference/go/v1/models";
 const FETCH_TIMEOUT_MS = 15_000;
@@ -84,14 +84,14 @@ function totalGoPrice(model: GoModel): number {
 }
 
 /**
- * A Go model the default workspace privacy can call, preferring zero data
- * retention and then the largest included Go allowance so CI reviews do not
- * exhaust the plan on the newest expensive model.
+ * Rank eligible included Go models by cold-input plus output price.
+ * Equal scores prefer zero retention and larger included allowance.
+ * The explicitly requested legacy free policy retains its old ordering.
  */
 export function selectGoModel(
   models: GoModel[],
   variant?: string,
-  policy: GoPolicy = "free",
+  policy: GoPolicy = "go-cheapest",
 ): string | null {
   const candidates = models.filter((model) => {
     if (!model.id || model.type !== "chat") {
@@ -190,4 +190,28 @@ export async function fetchGoModels(
   }
   const list = (await response.json()) as GoModelList;
   return list.data ?? [];
+}
+
+/** Resolve a Go-only model; no entitlement, known prices, or allowance means failure. */
+export async function requireGoModel(
+  apiKey: string | undefined,
+  override?: string,
+  variant?: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<GoModel> {
+  if (!apiKey || !(await goSubscriptionActive(apiKey, fetchImpl))) {
+    throw new Error(
+      "go-cheapest requires an API key with an active Go subscription",
+    );
+  }
+  const models = await fetchGoModels(fetchImpl);
+  const eligible = override
+    ? models.filter((model) => `opencode-go/${model.id}` === override)
+    : models;
+  const ref = selectGoModel(eligible, variant, "go-cheapest");
+  const model = eligible.find((entry) => `opencode-go/${entry.id}` === ref);
+  if (!model) {
+    throw new Error("no eligible included Go model for go-cheapest policy");
+  }
+  return model;
 }

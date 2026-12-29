@@ -23,6 +23,10 @@ on:
         description: Model override (pass the review job's output to reuse its pick)
         type: string
         default: ""
+      model-policy:
+        description: Automatic model selection policy; active Go is required by default
+        type: string
+        default: go-cheapest
       variant:
         description: Variant override
         type: string
@@ -30,7 +34,7 @@ on:
       timeout-minutes:
         description: Timeout for the patch job
         type: number
-        default: 45
+        default: 12
     secrets:
       OPENCODE_API_KEY:
         required: true
@@ -90,6 +94,7 @@ jobs:
           mode: patch
           report-path: ${{ runner.temp }}/report.md
           model: ${{ inputs.model }}
+          model-policy: ${{ inputs.model-policy }}
           variant: ${{ inputs.variant }}
           push-ref: ${{ steps.pr.outputs.head-ref }}
           github-token: ${{ github.token }}

@@ -1,15 +1,15 @@
 /**
  * Pick a tool-capable model and reasoning effort for PR review and CI fixes.
- * The default policy remains free-first. `go-cheapest` is opt-in and uses
- * current Go prices, included allowance, and workspace-safe eligibility.
- * Explicit model/variant overrides win. Candidate output is bounded and
+ * The v2 default requires Go and uses current prices, included allowance,
+ * and workspace-safe eligibility. Explicit overrides must also qualify for Go.
+ * The legacy free policy remains explicitly selectable. Candidate output is bounded and
  * escaped for $GITHUB_OUTPUT; model-output.ts owns that encoding.
  */
 
 import { dedupeCandidates, formatPicks, type Candidate } from "./model-output";
 import {
   fetchGoModels,
-  goSubscriptionActive,
+  requireGoModel,
   goSubscriptionActiveOrWarn,
   selectGoModel,
 } from "./go-models";
@@ -210,13 +210,29 @@ if (import.meta.main) {
   const diffLines = Number.isFinite(rawLines) ? rawLines : 0;
 
   try {
-    const policy = process.env.OPENCODE_MODEL_POLICY?.trim() || "free";
+    const policy = process.env.OPENCODE_MODEL_POLICY?.trim() || "go-cheapest";
     if (policy !== "free" && policy !== "go-cheapest") {
       throw new Error("model-policy must be free or go-cheapest");
     }
     const apiKey = process.env.OPENCODE_API_KEY?.trim();
     let candidates: Candidate[];
-    if (overrideModel) {
+    if (policy === "go-cheapest") {
+      const entry = await requireGoModel(
+        apiKey,
+        overrideModel,
+        overrideVariant,
+      );
+      candidates = [
+        {
+          ref: `opencode-go/${entry.id}`,
+          variant: selectVariant(
+            entry.capabilities?.reasoning?.effort,
+            diffLines,
+            overrideVariant,
+          ),
+        },
+      ];
+    } else if (overrideModel) {
       const catalog = await readJson<Catalog>(CATALOG_URL, fetch).catch(
         () => undefined,
       );
@@ -229,22 +245,15 @@ if (import.meta.main) {
           variant: selectVariant(efforts, diffLines, overrideVariant),
         },
       ];
-    } else if (
-      apiKey &&
-      (policy === "go-cheapest"
-        ? await goSubscriptionActive(apiKey)
-        : await goSubscriptionActiveOrWarn(apiKey))
-    ) {
+    } else if (apiKey && (await goSubscriptionActiveOrWarn(apiKey))) {
       const models = await fetchGoModels();
-      const goModel = selectGoModel(models, overrideVariant, policy);
+      const goModel = selectGoModel(models, overrideVariant, "free");
       const goEntry = goModel
         ? models.find((m) => goModel === `opencode-go/${m.id}`)
         : undefined;
-      // Paid Go is opt-in. Never silently fall back to a training promotion.
-      const catalog =
-        policy === "free"
-          ? await readJson<Catalog>(CATALOG_URL, fetch).catch(() => undefined)
-          : undefined;
+      const catalog = await readJson<Catalog>(CATALOG_URL, fetch).catch(
+        () => undefined,
+      );
       candidates = dedupeCandidates([
         ...(goModel
           ? [
@@ -264,10 +273,6 @@ if (import.meta.main) {
         console.error(`::error::no eligible model for ${policy} policy`);
         process.exit(1);
       }
-    } else if (policy === "go-cheapest") {
-      throw new Error(
-        "go-cheapest requires an API key with an active Go subscription",
-      );
     } else {
       const catalog = await readJson<Catalog>(CATALOG_URL, fetch);
       candidates = freeCandidates(catalog, diffLines, overrideVariant);
