@@ -95,6 +95,11 @@ class ScopeTests(unittest.TestCase):
             "+grant_admin_role()",
             "+ssl_cert = '...'",
             "-verify_tls = True",
+            "+getAuthToken()",
+            "+setPermissions(user)",
+            "+userPasswordHash = hash",
+            "+OAuthToken = value",
+            "+getAdminRole()",
         ):
             with self.subTest(line=line):
                 pr, files = change()

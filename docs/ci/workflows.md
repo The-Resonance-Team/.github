@@ -102,7 +102,7 @@ the provider boundary; a Go override is deferred until free exhaustion. Effort
 follows diff size and is clamped to the selected model's capabilities.
 
 Review failures are not hidden by `continue-on-error`. Review and patch jobs
-default to a 30-minute timeout; callers can override it. Each model attempt also
+default to a 45-minute timeout; callers can override it. Each model attempt also
 has an idle (150-second) and total (15-minute) deadline, and unknown runtime
 failures do not authorize paid fallback. Logs show bounded attempt metadata (outcome, reason label, exit code/signal, byte counts and elapsed seconds), not request content or keys.
 
@@ -122,7 +122,7 @@ push is evaluated again; the threshold applies to the PR diff, not just that pus
 **Migration:** these defaults require `ai-review.yml@v2` and
 `ai-review-patch.yml@v2`. `v1` remains at its legacy free/advisory behavior. Other
 CI profiles can remain on `v1`. Migrate a caller with the checked dry-run tool
-`.github/scripts/migrate_review_v2.py --file <path> --expect <reference-count>`;
+`./.github/scripts/migrate_review_v2.py --file <path> --expect <reference-count>`;
 add `--write` after inspecting the result. It updates only AI-review refs and
 adds push re-evaluation events, not runner routing or unrelated CI profiles.
 

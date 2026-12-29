@@ -59,6 +59,19 @@ RISKY_TEXT = re.compile(
     r"csrf|cors|sudo|chmod|curl|wget|eval|exec\w*|spawn\w*|bypass\w*|tls|ssl)(?![a-z0-9])",
     re.IGNORECASE,
 )
+# Split camelCase and acronym-to-word boundaries before matching so identifiers
+# such as getAuthToken, setPermissions, OAuthToken and APIKey are inspected by
+# their component words rather than treated as a single opaque token.
+CAMEL_BOUNDARIES = (
+    re.compile(r"(?<=[a-z0-9])(?=[A-Z])"),
+    re.compile(r"(?<=[A-Z])(?=[A-Z][a-z])"),
+)
+
+
+def sensitive_text(text):
+    for boundary in CAMEL_BOUNDARIES:
+        text = boundary.sub(" ", text)
+    return bool(RISKY_TEXT.search(text))
 
 
 def count(value):
@@ -140,7 +153,7 @@ def should_review(pr, files, max_lines=10, force=False, expected_head=""):
             return True, "text patch unavailable"
         added = [line[1:] for line in patch.splitlines() if line.startswith("+")]
         deleted = [line[1:] for line in patch.splitlines() if line.startswith("-")]
-        if RISKY_TEXT.search("\n".join(added + deleted)):
+        if sensitive_text("\n".join(added + deleted)):
             return True, "security-sensitive changed text"
         if not count(entry.get("additions")) or not count(entry.get("deletions")):
             return True, "file counts unavailable"

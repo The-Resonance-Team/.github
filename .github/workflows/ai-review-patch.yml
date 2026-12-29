@@ -34,7 +34,7 @@ on:
       timeout-minutes:
         description: Timeout for the patch job
         type: number
-        default: 12
+        default: 45
     secrets:
       OPENCODE_API_KEY:
         required: true
