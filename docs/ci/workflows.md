@@ -60,18 +60,77 @@ jobs:
 | `release-npm.yml` | push tags `v*` | Tag must equal `v` + package.json version; publishes with provenance and creates the GitHub release |
 | `deploy-workers.yml` | push main or dispatch | Runs in the caller's `environment`; needs Cloudflare secrets |
 
-## AI review
+## AI review (v2)
 
 | Workflow | Trigger it on | Notes |
 |---|---|---|
-| `ai-review.yml` | pull_request (opened, ready_for_review, reopened), `/review` comment, workflow_dispatch | OpenCode reviews the PR on an auto-picked free model: one batched inline review plus a sticky summary with severity counts, a findings table and a coverage line. Draft and fork PRs are skipped |
+| `ai-review.yml` | pull_request (opened, synchronize, ready_for_review, reopened, converted_to_draft), `/review` comment, workflow_dispatch | Ordinary free OpenCode models first; cheapest eligible Go only after all free routes are unavailable. Drafts, forks, and confirmed small non-sensitive text changes are skipped |
 | `ai-review-patch.yml` | called as a second job after a review | Opt-in fix commit on the reviewed commit, pushed to the PR branch. The caller job grants `contents: write`; same-repo PRs only |
 
-The model and reasoning variant are picked at run time: free `opencode-go`
-models first (they do not draw on the shared free quota), then `opencode`
-free models; the variant follows the diff size and is clamped to what the
-model supports. Override with the `model`/`variant` inputs, e.g.
-`model: ${{ vars.OPENCODE_MODEL }}`.
+All shared review and patch entry points default to `model-policy: free-first`:
+
+1. Fetch the catalog and select every eligible tool-capable **ordinary**
+   `opencode/*` model with zero input and output price in every advertised tier.
+   Models are ranked by active status and release date. Nothing is silently cut
+   off after ten candidates, so an older free model such as Big Pickle is tried.
+   `opencode-go/*` promotions do not jump ahead of ordinary free models.
+2. Try the ordinary free models across the configured keys. A successful free
+   run never checks Go entitlement or invokes a Go model. The supervisor reads
+   only OpenCode's ANSI-prefixed Error/retry status lines, never raw stderr tool
+   commands or tool output (which include the diff and file contents); a
+   rate-limit retry with no response is stopped so the next free route can run.
+   Private attempt servers and their process groups are stopped, not the runner
+   or another job's OpenCode server.
+3. **Only when all ordinary free routes are unavailable**, resolve the cheapest
+   eligible included Go model for a key with active Go access. Rank current prices
+   by one million cold input plus one million output tokens. Models need tools,
+   positive included allowance, no training, and no restricted/Global-only region
+   requirement. Unknown, negative, or non-finite prices are rejected. The current
+   lowest score is `opencode-go/hy4-flash`; it is not hard-coded.
+4. If the free stage is exhausted and no Go key/model can run, fail the workflow.
+   A catalog/configuration failure does not prove free models unavailable and
+   fails without paid fallback. A failed free attempt's partial output is never
+   accepted or posted; remaining ordinary free routes are still tried, and Go is
+   resolved only after every ordinary free route fails. A partially modified
+   working tree fails the patch immediately, and a partial Go attempt is not
+   retried on another paid route. No more expensive Go model is tried.
+
+The policy never selects ordinary Console paid models or enables balance overage.
+It does not change workspace privacy. Set `model-policy: free` to disable Go
+fallback. An eligible ordinary free model override changes the free order, not
+the provider boundary; a Go override is deferred until free exhaustion. Effort
+follows diff size and is clamped to the selected model's capabilities.
+
+Review failures are not hidden by `continue-on-error`. Review and patch jobs
+default to a 45-minute timeout; callers can override it. Each model attempt also
+has an idle (150-second) and total (15-minute) deadline, and unknown runtime
+failures do not authorize paid fallback. Logs show bounded attempt metadata (outcome, reason label, exit code/signal, byte counts and elapsed seconds), not request content or keys.
+
+The small-change filter runs before checkout, key retrieval, and model use. It
+skips automatic review only when the current PR diff has 1–10 added plus deleted
+lines across at most two modified files with complete, consistent text patches.
+Added, removed, renamed, binary, or unknown changes remain reviewable. Workflow,
+auth, security, permission, dependency, executable, and infrastructure paths or
+sensitive changed text always retain review. Unavailable metadata and head races
+also retain review; the filter is conservative, not a security proof.
+
+Use `small-change-max-lines: 0` to disable the filter or `force-review: true`
+to override it. Authorized `/review` comments and manual dispatches always
+review, even for a small change. Callers must include `synchronize` so a later
+push is evaluated again; the threshold applies to the PR diff, not just that push.
+
+**Migration:** these defaults require `ai-review.yml@v2` and
+`ai-review-patch.yml@v2`. `v1` remains at its legacy free/advisory behavior. Other
+CI profiles can remain on `v1`. Migrate a caller with the checked dry-run tool
+`./.github/scripts/migrate_review_v2.py --file <path> --expect <reference-count>`;
+add `--write` after inspecting the result. It updates only AI-review refs and
+adds push re-evaluation events, not runner routing or unrelated CI profiles.
+
+Big Pickle is currently free for a limited time, not permanently free, and its
+free-period data may be used to improve the model. The v1 free policy
+ranks releases newest first and caps the candidate output at ten; an older
+free model can therefore be omitted. See the current
+[Console model terms](https://opencode.ai/docs/console/models/).
 
 The review job gets the model key but read-only permissions, the post job
 gets write permissions but no model key, and only the opt-in patch job
@@ -225,7 +284,7 @@ jobs:
 name: AI review
 on:
   pull_request:
-    types: [opened, ready_for_review, reopened]
+    types: [opened, synchronize, ready_for_review, reopened, converted_to_draft]
   issue_comment:
     types: [created]
   workflow_dispatch:
@@ -243,7 +302,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   review:
-    uses: The-Resonance-Team/.github/.github/workflows/ai-review.yml@v1
+    uses: The-Resonance-Team/.github/.github/workflows/ai-review.yml@v2
     with:
       pr-number: ${{ inputs.pr }}
       # model: ${{ vars.OPENCODE_MODEL }}
@@ -259,7 +318,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: The-Resonance-Team/.github/.github/workflows/ai-review-patch.yml@v1
+    uses: The-Resonance-Team/.github/.github/workflows/ai-review-patch.yml@v2
     with:
       pr-number: ${{ needs.review.outputs.pr }}
       head-sha: ${{ needs.review.outputs.head-sha }}

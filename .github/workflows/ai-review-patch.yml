@@ -23,6 +23,10 @@ on:
         description: Model override (pass the review job's output to reuse its pick)
         type: string
         default: ""
+      model-policy:
+        description: Try ordinary free OpenCode models before resolving Go cheapest
+        type: string
+        default: free-first
       variant:
         description: Variant override
         type: string
@@ -90,6 +94,7 @@ jobs:
           mode: patch
           report-path: ${{ runner.temp }}/report.md
           model: ${{ inputs.model }}
+          model-policy: ${{ inputs.model-policy }}
           variant: ${{ inputs.variant }}
           push-ref: ${{ steps.pr.outputs.head-ref }}
           github-token: ${{ github.token }}

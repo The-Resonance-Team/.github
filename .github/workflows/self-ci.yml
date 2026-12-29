@@ -61,8 +61,10 @@ jobs:
         with:
           # Hosted runner, single job: no shared binary to race with.
           bun-version: 1.5.0
-      - name: Unit-test the model picker
-        run: bun test ./.github/tests/
+      - name: Unit-test model selection and review scope
+        run: |
+          bun test ./.github/tests/
+          python3 -B -m unittest discover -s .github/tests -p 'test_*.py' -v
       - name: Verify the actions lockfile
         env:
           GH_TOKEN: ${{ github.token }}

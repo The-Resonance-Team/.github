@@ -24,6 +24,18 @@ on:
         description: Override the automatic model pick
         type: string
         default: ""
+      model-policy:
+        description: Try ordinary free OpenCode models first; require Go only after all are unavailable
+        type: string
+        default: free-first
+      small-change-max-lines:
+        description: Skip up to this many added plus deleted lines in at most two non-sensitive modified files; zero disables filtering
+        type: number
+        default: 10
+      force-review:
+        description: Review even when the small-change filter would skip
+        type: boolean
+        default: false
       variant:
         description: Override the automatic reasoning variant
         type: string
@@ -82,14 +94,13 @@ jobs:
     # repos use the shared self-hosted fleet. An explicit label overrides it.
     runs-on: ${{ inputs.runner == '' && (github.event.repository.private && 'self-hosted' || 'ubuntu-latest') || inputs.runner }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    # Advisory: a broken reviewer must never block a PR.
-    continue-on-error: true
+    # v2: exhausted free/Go routes and fatal review failures fail the workflow.
     permissions:
       contents: read
       pull-requests: read
       id-token: write
     outputs:
-      run: ${{ steps.gate.outputs.run }}
+      run: ${{ steps.gate.outputs.run == 'true' && steps.scope.outputs.run == 'true' }}
       pr: ${{ steps.gate.outputs.pr }}
       head-sha: ${{ steps.gate.outputs.head-sha }}
       head-ref: ${{ steps.gate.outputs.head-ref }}
@@ -144,13 +155,24 @@ jobs:
             echo "base-sha=$(jq -r .base.sha <<<"$json")"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Check review scope
+        id: scope
+        if: steps.gate.outputs.run == 'true'
+        uses: $/.github/actions/review-scope
+        with:
+          pr-number: ${{ steps.gate.outputs.pr }}
+          head-sha: ${{ steps.gate.outputs.head-sha }}
+          max-lines: ${{ inputs.small-change-max-lines }}
+          force: ${{ inputs.force-review || github.event_name != 'pull_request' }}
+          github-token: ${{ github.token }}
+
       - name: Deprecated patch input
         if: inputs.patch
         run: |
           echo "::warning::ai-review's patch input is deprecated and does nothing; call ai-review-patch.yml as a second job instead"
 
       - name: Check out the base branch
-        if: steps.gate.outputs.run == 'true'
+        if: steps.scope.outputs.run == 'true'
         uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -159,11 +181,12 @@ jobs:
 
       - name: Review
         id: agent
-        if: steps.gate.outputs.run == 'true'
+        if: steps.scope.outputs.run == 'true'
         uses: $/.github/actions/opencode-review
         with:
           pr-number: ${{ steps.gate.outputs.pr }}
           model: ${{ inputs.model }}
+          model-policy: ${{ inputs.model-policy }}
           variant: ${{ inputs.variant }}
           prompt-extra: ${{ inputs.prompt-extra }}
           github-token: ${{ github.token }}
@@ -173,7 +196,7 @@ jobs:
             ${{ secrets.OPENCODE_API_KEY_3 }}
 
       - name: Upload report
-        if: steps.gate.outputs.run == 'true' && steps.agent.outputs.report-path != ''
+        if: steps.scope.outputs.run == 'true' && steps.agent.outputs.report-path != ''
         uses: actions/upload-artifact@v7.0.2
         with:
           name: opencode-review-report
