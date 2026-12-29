@@ -85,6 +85,28 @@ class ScopeTests(unittest.TestCase):
         files[0]["patch"] = "@@ -1 +1 @@\n+isAdmin = true\n-isAdmin = false"
         self.assertTrue(scope.should_review(pr, files)[0])
 
+    def test_sensitive_identifier_changed_text_reviews(self):
+        for line in (
+            "+is_admin = True",
+            "+ACCESS_TOKEN = '...'",
+            "+client_secret = '...'",
+            "+user_password = '...'",
+            "+api_token = '...'",
+            "+grant_admin_role()",
+            "+ssl_cert = '...'",
+            "-verify_tls = True",
+        ):
+            with self.subTest(line=line):
+                pr, files = change()
+                files[0]["patch"] = f"@@ -1 +1 @@\n{line}\n-old value"
+                reviewed, reason = scope.should_review(pr, files)
+                self.assertTrue(reviewed, reason)
+                self.assertEqual(reason, "security-sensitive changed text")
+
+        pr, files = change()
+        files[0]["patch"] = "@@ -1 +1 @@\n+user_name = 'Ada'\n-old value"
+        self.assertFalse(scope.should_review(pr, files)[0])
+
     def test_missing_truncated_or_nontext_patch_reviews(self):
         for value in (None, "", "binary data", "@@ -1 +1 @@\n+only one line"):
             pr, files = change()

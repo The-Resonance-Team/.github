@@ -52,9 +52,11 @@ SENSITIVE_NAMES = {
     ".gitmodules",
     ".gitconfig",
 }
+# Underscores are identifier separators, not word boundaries: allow them on
+# either side so snake_case and UPPER_CASE names (is_admin, ACCESS_TOKEN) match.
 RISKY_TEXT = re.compile(
-    r"\b(auth\w*|permission\w*|isadmin|admin\w*|secret\w*|password\w*|token\w*|bearer|"
-    r"csrf|cors|sudo|chmod|curl|wget|eval|exec\w*|spawn\w*|bypass\w*|tls|ssl)\b",
+    r"(?<![a-z0-9])(auth\w*|permission\w*|isadmin|admin\w*|secret\w*|password\w*|token\w*|bearer|"
+    r"csrf|cors|sudo|chmod|curl|wget|eval|exec\w*|spawn\w*|bypass\w*|tls|ssl)(?![a-z0-9])",
     re.IGNORECASE,
 )
 

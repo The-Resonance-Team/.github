@@ -259,7 +259,7 @@ jobs:
 name: AI review
 on:
   pull_request:
-    types: [opened, ready_for_review, reopened]
+    types: [opened, synchronize, ready_for_review, reopened, converted_to_draft]
   issue_comment:
     types: [created]
   workflow_dispatch:
