@@ -57,7 +57,7 @@ on:
       timeout-minutes:
         description: Timeout for the review job
         type: number
-        default: 12
+        default: 30
     secrets:
       OPENCODE_API_KEY:
         required: true

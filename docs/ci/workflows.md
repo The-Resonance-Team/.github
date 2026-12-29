@@ -102,9 +102,9 @@ the provider boundary; a Go override is deferred until free exhaustion. Effort
 follows diff size and is clamped to the selected model's capabilities.
 
 Review failures are not hidden by `continue-on-error`. Review and patch jobs
-default to a 12-minute timeout; callers can override it. Each model attempt also
-has an idle and total deadline, and unknown runtime failures do not authorize
-paid fallback. Logs show bounded attempt metadata (outcome, reason label, exit code/signal, byte counts and elapsed seconds), not request content or keys.
+default to a 30-minute timeout; callers can override it. Each model attempt also
+has an idle (150-second) and total (15-minute) deadline, and unknown runtime
+failures do not authorize paid fallback. Logs show bounded attempt metadata (outcome, reason label, exit code/signal, byte counts and elapsed seconds), not request content or keys.
 
 The small-change filter runs before checkout, key retrieval, and model use. It
 skips automatic review only when the current PR diff has 1–10 added plus deleted

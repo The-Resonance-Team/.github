@@ -12,7 +12,7 @@ UNAVAILABLE = re.compile(
     r"no credits|out of credits|connect a provider|subscribe to opencode go|"
     r"switch models|switch to an opencode go model)|"
     r"(?P<rate_limit>rate[ _-]?limit|too many requests)|"
-    r"(?P<auth>unauthori[sz]ed)|"
+    r"(?P<auth>unauthori[sz]ed|reconnect opencode console)|"
     r"(?P<http>(?:HTTP|status(?:Code)?)\W*(?:401|402|403|404|429|502|503|504)\b)|"
     r"(?P<training>trains? on (?:request|your) data|training policy)|"
     r"(?P<model>model (?:is )?(?:unavailable|not found)|service unavailable|overloaded)",
@@ -52,7 +52,7 @@ def stop_group(process):
     process.wait(timeout=5)
 
 
-def run_attempt(args, env, out, err, idle_seconds=150, max_seconds=480, meta=None):
+def run_attempt(args, env, out, err, idle_seconds=150, max_seconds=900, meta=None):
     """Return success/unavailable/partial/fatal; retry notices cannot hold a runner forever."""
     start = last_progress = time.monotonic()
     sizes = (0, 0)

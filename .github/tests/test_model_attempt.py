@@ -73,6 +73,16 @@ class ProcessTests(unittest.TestCase):
         self.assertEqual(meta["reason"], "usage_limit")
         self.assertEqual(meta["exit_code"], 0)
 
+    def test_console_reconnect_error_is_provider_unavailable(self):
+        source = (
+            "import sys; print("
+            + repr(ERROR + "Reconnect OpenCode Console to continue.")
+            + ", file=sys.stderr); raise SystemExit(1)"
+        )
+        outcome, meta = self.run_script_with_meta(source)
+        self.assertEqual(outcome, "unavailable")
+        self.assertEqual(meta["reason"], "auth")
+
     def test_raw_stderr_tool_output_is_not_a_provider_failure(self):
         source = (
             "import sys; print('> build · model', file=sys.stderr); "
