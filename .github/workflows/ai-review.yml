@@ -25,9 +25,9 @@ on:
         type: string
         default: ""
       model-policy:
-        description: Automatic selection policy; go-cheapest requires active Go access
+        description: Try ordinary free OpenCode models first; require Go only after all are unavailable
         type: string
-        default: go-cheapest
+        default: free-first
       small-change-max-lines:
         description: Skip up to this many added plus deleted lines in at most two non-sensitive modified files; zero disables filtering
         type: number
@@ -94,7 +94,7 @@ jobs:
     # repos use the shared self-hosted fleet. An explicit label overrides it.
     runs-on: ${{ inputs.runner == '' && (github.event.repository.private && 'self-hosted' || 'ubuntu-latest') || inputs.runner }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    # v2: required Go access and review failures must fail the workflow.
+    # v2: exhausted free/Go routes and fatal review failures fail the workflow.
     permissions:
       contents: read
       pull-requests: read

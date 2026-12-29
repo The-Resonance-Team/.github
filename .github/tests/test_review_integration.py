@@ -1,0 +1,104 @@
+"""Test the workflow runner entry point with explicit CLI fixtures; no model calls."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts/review_runner.py"
+FIXTURE = """#!/usr/bin/env python3
+import json,os,pathlib,sys,time
+name=pathlib.Path(sys.argv[0]).name
+trace=pathlib.Path(os.environ['TRACE'])
+if name=='opencode':
+ ref=sys.argv[sys.argv.index('--model')+1]
+ with trace.open('a') as out:out.write(json.dumps(['attempt',ref])+'\\n')
+ case=os.environ['CASE']
+ if case=='free-success' or (case=='next-free' and ref=='opencode/big-pickle') or ref.startswith('opencode-go/'):
+  print('review report',flush=True)
+ else:
+  print('retrying (attempt 2): Rate limit exceeded',file=sys.stderr,flush=True)
+  time.sleep(60)
+elif sys.argv[1].endswith('go-fallback.ts'):
+ with trace.open('a') as out:out.write(json.dumps(['go-pick'])+'\\n')
+ if os.environ['CASE']=='no-go':sys.exit(1)
+ print('opencode-go/hy4-flash#high')
+else:print('0')
+"""
+
+
+class WorkflowTests(unittest.TestCase):
+    def run_case(self, case):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ("bun", "opencode"):
+                target = root / name
+                target.write_text(
+                    FIXTURE.replace("#!/usr/bin/env python3", "#!" + sys.executable)
+                )
+                target.chmod(0o700)
+            (root / "api-keys.txt").write_text("private-fixture-key\n")
+            (root / "prompt").write_text("fixture prompt")
+            (root / "output").touch()
+            env = dict(
+                os.environ,
+                PATH=str(root) + os.pathsep + os.environ["PATH"],
+                RUNNER_TEMP=str(root),
+                HOME_ISOLATED=str(root / "home"),
+                PR="1",
+                PROMPT_PATH=str(root / "prompt"),
+                GITHUB_OUTPUT=str(root / "output"),
+                CANDIDATES="opencode/first%0Aopencode/big-pickle",
+                FALLBACK="go-cheapest",
+                TRACE=str(root / "trace"),
+                CASE=case,
+            )
+            process = subprocess.run(
+                [sys.executable, "-B", str(SCRIPT)],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=8,
+            )
+            trace = [
+                json.loads(line) for line in (root / "trace").read_text().splitlines()
+            ]
+            self.assertNotIn("private-fixture-key", process.stdout + process.stderr)
+            return process.returncode, trace, (root / "output").read_text()
+
+    def test_workflow_uses_free_without_reading_go_metadata(self):
+        code, trace, output = self.run_case("free-success")
+        self.assertEqual(code, 0)
+        self.assertEqual(trace, [["attempt", "opencode/first"]])
+        self.assertIn("model=opencode/first", output)
+
+    def test_retrying_first_free_does_not_skip_the_second_free(self):
+        code, trace, output = self.run_case("next-free")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            trace, [["attempt", "opencode/first"], ["attempt", "opencode/big-pickle"]]
+        )
+        self.assertIn("model=opencode/big-pickle", output)
+
+    def test_workflow_go_is_late_and_keeps_the_selected_variant(self):
+        code, trace, output = self.run_case("all-free-unavailable")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            trace,
+            [
+                ["attempt", "opencode/first"],
+                ["attempt", "opencode/big-pickle"],
+                ["go-pick"],
+                ["attempt", "opencode-go/hy4-flash#high"],
+            ],
+        )
+        self.assertIn("model=opencode-go/hy4-flash\nvariant=high", output)
+
+    def test_missing_go_after_free_exhaustion_fails_the_workflow(self):
+        code, trace, output = self.run_case("no-go")
+        self.assertEqual(code, 1)
+        self.assertEqual(trace[-1], ["go-pick"])
+        self.assertEqual(output, "")

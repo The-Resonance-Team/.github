@@ -1,18 +1,9 @@
 /**
- * Pick a tool-capable model and reasoning effort for PR review and CI fixes.
- * The v2 default requires Go and uses current prices, included allowance,
- * and workspace-safe eligibility. Explicit overrides must also qualify for Go.
- * The legacy free policy remains explicitly selectable. Candidate output is bounded and
- * escaped for $GITHUB_OUTPUT; model-output.ts owns that encoding.
+ * Plan ordinary free OpenCode candidates only. Runtime exhaustion authorizes
+ * a separate cheapest-Go resolution; catalog errors never authorize spending.
  */
 
-import { dedupeCandidates, formatPicks, type Candidate } from "./model-output";
-import {
-  fetchGoModels,
-  requireGoModel,
-  goSubscriptionActiveOrWarn,
-  selectGoModel,
-} from "./go-models";
+import { formatPicks, type Candidate } from "./model-output";
 
 const CATALOG_URL = "https://models.dev/api.json";
 
@@ -33,7 +24,9 @@ export interface CatalogModel {
   /** Reasoning effort ladder the model exposes (models.dev). */
   reasoning_options?: { type?: string; values?: string[] }[];
   /** models.dev stores one cost object; SDK catalogs store tiers in an array. */
-  cost?: { input?: number } | ({ input?: number } | undefined)[];
+  cost?:
+    | { input?: number; output?: number }
+    | ({ input?: number; output?: number } | undefined)[];
 }
 
 export interface CatalogProvider {
@@ -180,19 +173,42 @@ export function selectVariant(
   return ladder[Math.min(variantRank(diffLines), ladder.length - 1)];
 }
 
-/** Effort values a catalog model advertises, if any. */
-function catalogEfforts(catalog: Catalog, ref: string): string[] | undefined {
-  const [providerID, ...rest] = ref.split("/");
-  const model = catalog[providerID ?? ""]?.models?.[rest.join("/")];
-  return model ? modelEfforts(model) : undefined;
-}
-
 /** OPENCODE_MODEL when set, otherwise the automatic free pick. */
 export function pickModel(catalog: Catalog, override?: string): string | null {
   const explicit = override?.trim();
   return explicit || selectFreeModel(catalog);
 }
 
+/** Ordinary OpenCode only; a paid/unknown output tier is not a free candidate. */
+export function primaryCandidates(
+  catalog: Catalog,
+  diffLines: number,
+  override?: string,
+  variant?: string,
+): Candidate[] {
+  const ranked = rankedFreeModels({ opencode: catalog.opencode ?? {} }).filter(
+    ({ model }) => {
+      const tiers = Array.isArray(model.cost) ? model.cost : [model.cost];
+      return (
+        tiers.length > 0 &&
+        tiers.every((cost) => cost?.input === 0 && cost.output === 0)
+      );
+    },
+  );
+  const candidates = ranked.map(({ ref, model }) => ({
+    ref,
+    variant: selectVariant(modelEfforts(model), diffLines, variant),
+  }));
+  if (override && !override.startsWith("opencode-go/")) {
+    const index = candidates.findIndex((entry) => entry.ref === override);
+    if (index < 0)
+      throw new Error(
+        "ordinary override must be an eligible free OpenCode model",
+      );
+    candidates.unshift(...candidates.splice(index, 1));
+  }
+  return candidates;
+}
 async function readJson<T>(url: string, fetchImpl: typeof fetch): Promise<T> {
   const response = await fetchImpl(url, {
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
@@ -204,90 +220,36 @@ async function readJson<T>(url: string, fetchImpl: typeof fetch): Promise<T> {
 }
 
 if (import.meta.main) {
-  const overrideModel = process.env.OPENCODE_MODEL?.trim();
-  const overrideVariant = process.env.OPENCODE_VARIANT?.trim();
-  const rawLines = Number(process.env.OPENCODE_DIFF_LINES ?? "0");
-  const diffLines = Number.isFinite(rawLines) ? rawLines : 0;
-
   try {
-    const policy = process.env.OPENCODE_MODEL_POLICY?.trim() || "go-cheapest";
-    if (policy !== "free" && policy !== "go-cheapest") {
-      throw new Error("model-policy must be free or go-cheapest");
+    const policy = process.env.OPENCODE_MODEL_POLICY?.trim() || "free-first";
+    if (policy !== "free" && policy !== "free-first") {
+      throw new Error("model-policy must be free-first or free");
     }
-    const apiKey = process.env.OPENCODE_API_KEY?.trim();
-    let candidates: Candidate[];
-    if (policy === "go-cheapest") {
-      const entry = await requireGoModel(
-        apiKey,
-        overrideModel,
-        overrideVariant,
-      );
-      candidates = [
-        {
-          ref: `opencode-go/${entry.id}`,
-          variant: selectVariant(
-            entry.capabilities?.reasoning?.effort,
-            diffLines,
-            overrideVariant,
-          ),
-        },
-      ];
-    } else if (overrideModel) {
-      const catalog = await readJson<Catalog>(CATALOG_URL, fetch).catch(
-        () => undefined,
-      );
-      const efforts = catalog
-        ? catalogEfforts(catalog, overrideModel)
-        : undefined;
-      candidates = [
-        {
-          ref: overrideModel,
-          variant: selectVariant(efforts, diffLines, overrideVariant),
-        },
-      ];
-    } else if (apiKey && (await goSubscriptionActiveOrWarn(apiKey))) {
-      const models = await fetchGoModels();
-      const goModel = selectGoModel(models, overrideVariant, "free");
-      const goEntry = goModel
-        ? models.find((m) => goModel === `opencode-go/${m.id}`)
-        : undefined;
-      const catalog = await readJson<Catalog>(CATALOG_URL, fetch).catch(
-        () => undefined,
-      );
-      candidates = dedupeCandidates([
-        ...(goModel
-          ? [
-              {
-                ref: goModel,
-                variant: selectVariant(
-                  goEntry?.capabilities?.reasoning?.effort,
-                  diffLines,
-                  overrideVariant,
-                ),
-              },
-            ]
-          : []),
-        ...(catalog ? freeCandidates(catalog, diffLines, overrideVariant) : []),
-      ]);
-      if (candidates.length === 0) {
-        console.error(`::error::no eligible model for ${policy} policy`);
-        process.exit(1);
-      }
-    } else {
-      const catalog = await readJson<Catalog>(CATALOG_URL, fetch);
-      candidates = freeCandidates(catalog, diffLines, overrideVariant);
-      if (candidates.length === 0) {
-        console.error(
-          "::error::no free tool-capable model on opencode-go/opencode",
-        );
-        process.exit(1);
-      }
+    const rawLines = Number(process.env.OPENCODE_DIFF_LINES ?? "0");
+    const catalog = await readJson<Catalog>(CATALOG_URL, fetch);
+    if (
+      !catalog ||
+      typeof catalog !== "object" ||
+      !catalog.opencode?.models ||
+      typeof catalog.opencode.models !== "object" ||
+      Array.isArray(catalog.opencode.models)
+    ) {
+      throw new Error("ordinary provider catalog is missing or invalid");
     }
+    const candidates = primaryCandidates(
+      catalog,
+      Number.isFinite(rawLines) ? rawLines : 0,
+      process.env.OPENCODE_MODEL?.trim(),
+      process.env.OPENCODE_VARIANT?.trim(),
+    );
     process.stdout.write(formatPicks(candidates));
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "model pick failed";
-    console.error(`::error::${message}`);
+    process.stdout.write(
+      `fallback=${policy === "free-first" ? "go-cheapest" : "none"}\n`,
+    );
+  } catch {
+    console.error(
+      "::error::cannot establish the ordinary free model plan; paid fallback is not authorized",
+    );
     process.exit(1);
   }
 }

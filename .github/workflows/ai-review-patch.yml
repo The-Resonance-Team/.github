@@ -24,9 +24,9 @@ on:
         type: string
         default: ""
       model-policy:
-        description: Automatic model selection policy; active Go is required by default
+        description: Try ordinary free OpenCode models before resolving Go cheapest
         type: string
-        default: go-cheapest
+        default: free-first
       variant:
         description: Variant override
         type: string

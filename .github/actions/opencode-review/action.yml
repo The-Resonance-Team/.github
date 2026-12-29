@@ -1,6 +1,6 @@
 name: OpenCode review
 description: >-
-  Install OpenCode, pick the cheapest included Go model and reasoning variant, run a PR review
+  Try ordinary free OpenCode models, then the cheapest included Go model, and run a PR review
   with API-key rotation, or patch the PR from an existing report.
 
 inputs:
@@ -32,8 +32,8 @@ inputs:
     description: Override the automatic model pick (OPENCODE_MODEL)
     default: ""
   model-policy:
-    description: Automatic selection policy; go-cheapest requires active Go access
-    default: go-cheapest
+    description: free-first exhausts ordinary free models before Go cheapest; free disables Go fallback
+    default: free-first
   variant:
     description: Override the automatic reasoning variant (OPENCODE_VARIANT)
     default: ""
@@ -292,91 +292,18 @@ runs:
         MODEL: ${{ steps.pick.outputs.model }}
         VARIANT: ${{ steps.pick.outputs.variant }}
         CANDIDATES: ${{ steps.pick.outputs.candidates }}
+        FALLBACK: ${{ steps.pick.outputs.fallback }}
+        MODEL_OVERRIDE: ${{ inputs.model }}
+        VARIANT_OVERRIDE: ${{ inputs.variant }}
+        OPENCODE_DIFF_LINES: ${{ steps.size.outputs.diff-lines }}
+        MODE: ${{ inputs.mode }}
         PROMPT_PATH: ${{ steps.prompt.outputs.path }}
         HOME_ISOLATED: ${{ runner.temp }}/opencode-home
         PR: ${{ inputs.pr-number }}
         GH_TOKEN: ${{ inputs.github-token }}
       run: |
         set -uo pipefail
-        # The picker joins candidates with %0A because one $GITHUB_OUTPUT value
-        # cannot hold newlines; decode it (the runner may already have done so)
-        # and drop blank entries.
-        candidates="$(printf '%s' "${CANDIDATES:-}" | sed 's/%0A/\n/g')"
-        if [ -z "$candidates" ]; then
-          candidates="$MODEL"
-          if [ -n "${VARIANT:-}" ]; then candidates="$MODEL#$VARIANT"; fi
-        fi
-        # A free model can still be refused at inference time. A model-level
-        # refusal (training policy, Go-only routing) means this candidate can
-        # never run here: move to the next candidate at once instead of
-        # rotating every API key. Auth/quota/rate-limit errors rotate the key,
-        # and anything else stops the loop. The attempt cap is shared.
-        max_attempts=12
-        attempt=0
-        ok=0
-        stopped=0
-        last_err=""
-        last_ref=""
-        winner_model=""
-        winner_variant=""
-        while IFS= read -r candidate; do
-          [ -n "$candidate" ] || continue
-          [ "$ok" -eq 1 ] && break
-          [ "$stopped" -eq 1 ] && break
-          [ "$attempt" -ge "$max_attempts" ] && break
-          key_index=0
-          while IFS= read -r key; do
-            [ -n "$key" ] || continue
-            [ "$attempt" -ge "$max_attempts" ] && break
-            attempt=$((attempt + 1))
-            key_index=$((key_index + 1))
-            out="$RUNNER_TEMP/report-$attempt.md"
-            err="$RUNNER_TEMP/opencode-$attempt.log"
-            echo "attempt $attempt: $candidate (API key $key_index)"
-            rc=0
-            HOME="$HOME_ISOLATED" OPENCODE_API_KEY="$key" \
-              opencode run --auto --archived --title "OpenCode review PR #$PR" \
-              --model "$candidate" "$(cat "$PROMPT_PATH")" > "$out" 2> "$err" || rc=$?
-            if [ "$rc" -eq 0 ]; then
-              cp "$out" "$RUNNER_TEMP/report.md"
-              ok=1
-              winner_model="${candidate%%#*}"
-              case "$candidate" in
-                *"#"*) winner_variant="${candidate#*#}" ;;
-              esac
-              break
-            fi
-            last_err="$err"
-            last_ref="$candidate"
-            # Classify from stderr only: stdout is the model's own report and
-            # can contain review text that looks like an HTTP status.
-            # A refusal prints the CLI's own first matching line, trimmed and
-            # capped, so the next audit knows the exact reason without dumping
-            # the whole log (which may carry secrets).
-            if refusal="$(grep -iE -m1 '(trains? on (request|your) data|training policy|switch to an opencode go model)' "$err" || true)" && [ -n "$refusal" ]; then
-              refusal="$(printf '%s\n' "$refusal" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | cut -c1-300)"
-              echo "::warning::attempt $attempt ($candidate) was refused at the model level: $refusal; trying the next candidate"
-              break
-            fi
-            if grep -qiE '(HTTP 40[123]|rate[ _-]?limit|quota|unauthorized|insufficient|too many requests)' "$err"; then
-              echo "::warning::attempt $attempt ($candidate) hit a key limit; trying the next key"
-              continue
-            fi
-            echo "::error::attempt $attempt ($candidate) failed with a non-retryable error"
-            stopped=1
-            break
-          done < "$RUNNER_TEMP/api-keys.txt"
-        done <<< "$candidates"
-        if [ "$ok" -ne 1 ]; then
-          echo "::error::OpenCode run failed (attempts: $attempt, last: ${last_ref:-none})"
-          tail -40 "${last_err:-/dev/null}" || true
-          exit 1
-        fi
-        findings="$(bun "$ACTION_PATH/../../scripts/post-review.ts" --count-only "$RUNNER_TEMP/report.md")"
-        echo "report=$RUNNER_TEMP/report.md" >> "$GITHUB_OUTPUT"
-        echo "findings=${findings:-0}" >> "$GITHUB_OUTPUT"
-        echo "model=$winner_model" >> "$GITHUB_OUTPUT"
-        echo "variant=$winner_variant" >> "$GITHUB_OUTPUT"
+        python3 -B "$ACTION_PATH/../../scripts/review_runner.py"
 
     - name: Commit and push patch
       if: inputs.mode == 'patch'

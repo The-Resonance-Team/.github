@@ -215,13 +215,13 @@ test("the pick output keeps model/variant first and escapes the candidate list",
   );
 });
 
-test("the candidate list is capped at ten", () => {
+test("the candidate list includes every eligible free model", () => {
   const out = formatPicks(
     Array.from({ length: 15 }, (_, index) => ({ ref: `opencode/m${index}` })),
   );
   const list = out.split("candidates=")[1]?.trim().split("%0A") ?? [];
-  expect(list).toHaveLength(10);
-  expect(out).not.toContain("opencode/m10");
+  expect(list).toHaveLength(15);
+  expect(out).toContain("opencode/m14");
 });
 
 function goModel(over: Partial<GoModel> = {}): GoModel {

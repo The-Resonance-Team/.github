@@ -64,24 +64,42 @@ jobs:
 
 | Workflow | Trigger it on | Notes |
 |---|---|---|
-| `ai-review.yml` | pull_request (opened, synchronize, ready_for_review, reopened, converted_to_draft), `/review` comment, workflow_dispatch | OpenCode reviews with the cheapest eligible included Go model. Drafts, forks, and confirmed small non-sensitive text changes are skipped |
+| `ai-review.yml` | pull_request (opened, synchronize, ready_for_review, reopened, converted_to_draft), `/review` comment, workflow_dispatch | Ordinary free OpenCode models first; cheapest eligible Go only after all free routes are unavailable. Drafts, forks, and confirmed small non-sensitive text changes are skipped |
 | `ai-review-patch.yml` | called as a second job after a review | Opt-in fix commit on the reviewed commit, pushed to the PR branch. The caller job grants `contents: write`; same-repo PRs only |
 
-The shared review workflow, patch workflow, composite action, and picker all
-default to `model-policy: go-cheapest`. This requires a valid key covered by
-Go and selects a tool-capable chat model with a positive included
-Go allowance, no training, and no restricted or Global-only region requirement.
-It ranks current Go prices by the sum of one million cold input tokens and one
-million output tokens. Unknown, negative, or non-finite prices are rejected.
-The current lowest score is `opencode-go/hy4-flash`; it is not hard-coded.
+All shared review and patch entry points default to `model-policy: free-first`:
 
-This policy never falls back to free training promotions or ordinary Console
-paid models. It does not enable balance overage or change workspace privacy.
-Missing Go access or an eligible model fails the workflow, including when an
-explicit `model` override is supplied. Overrides must qualify as included Go
-models. The variant follows diff size and is clamped to the model's efforts.
+1. Fetch the catalog and select every eligible tool-capable **ordinary**
+   `opencode/*` model with zero input and output price in every advertised tier.
+   Models are ranked by active status and release date. Nothing is silently cut
+   off after ten candidates, so an older free model such as Big Pickle is tried.
+   `opencode-go/*` promotions do not jump ahead of ordinary free models.
+2. Try the ordinary free models across the configured keys. A successful free
+   run never checks Go entitlement or invokes a Go model. The supervisor reads
+   provider retry notices from stderr only; a rate-limit retry with no response
+   is stopped so the next free route can run. Private attempt servers and their
+   process groups are stopped, not the runner or another job's OpenCode server.
+3. **Only when all ordinary free routes are unavailable**, resolve the cheapest
+   eligible included Go model for a key with active Go access. Rank current prices
+   by one million cold input plus one million output tokens. Models need tools,
+   positive included allowance, no training, and no restricted/Global-only region
+   requirement. Unknown, negative, or non-finite prices are rejected. The current
+   lowest score is `opencode-go/hy4-flash`; it is not hard-coded.
+4. If the free stage is exhausted and no Go key/model can run, fail the workflow.
+   A catalog/configuration failure does not prove free models unavailable and
+   fails without paid fallback. A partial response or patch also fails rather
+   than starting another paid attempt. No more expensive Go model is tried.
+
+The policy never selects ordinary Console paid models or enables balance overage.
+It does not change workspace privacy. Set `model-policy: free` to disable Go
+fallback. An eligible ordinary free model override changes the free order, not
+the provider boundary; a Go override is deferred until free exhaustion. Effort
+follows diff size and is clamped to the selected model's capabilities.
+
 Review failures are not hidden by `continue-on-error`. Review and patch jobs
-default to a 12-minute timeout; callers can override the bound.
+default to a 12-minute timeout; callers can override it. Each model attempt also
+has an idle and total deadline, and unknown runtime failures do not authorize
+paid fallback. Logs show model/attempt metadata, not request content or keys.
 
 The small-change filter runs before checkout, key retrieval, and model use. It
 skips automatic review only when the current PR diff has 1–10 added plus deleted
@@ -98,8 +116,10 @@ push is evaluated again; the threshold applies to the PR diff, not just that pus
 
 **Migration:** these defaults require `ai-review.yml@v2` and
 `ai-review-patch.yml@v2`. `v1` remains at its legacy free/advisory behavior. Other
-CI profiles can remain on `v1`. The explicit `free` compatibility policy is not
-the v2 default and is not a fallback when a Go review fails.
+CI profiles can remain on `v1`. Migrate a caller with the checked dry-run tool
+`.github/scripts/migrate_review_v2.py --file <path> --expect <reference-count>`;
+add `--write` after inspecting the result. It updates only AI-review refs and
+adds push re-evaluation events, not runner routing or unrelated CI profiles.
 
 Big Pickle is currently free for a limited time, not permanently free, and its
 free-period data may be used to improve the model. The v1 free policy

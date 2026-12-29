@@ -115,7 +115,7 @@ test("only the explicit legacy free policy rejects an included paid Go model", (
   );
 });
 
-test("Go cost selection is the shared caller default wired to the picker", async () => {
+test("free-first is the shared caller default wired to the picker", async () => {
   const action = await Bun.file(
     `${import.meta.dir}/../actions/opencode-review/action.yml`,
   ).text();
@@ -125,11 +125,11 @@ test("Go cost selection is the shared caller default wired to the picker", async
   expect(action).toContain("MODEL_POLICY: ${{ inputs.model-policy }}");
   expect(action).toContain('OPENCODE_MODEL_POLICY="$MODEL_POLICY"');
   expect(workflow).toContain("model-policy: ${{ inputs.model-policy }}");
-  expect(action).toMatch(/model-policy:[\s\S]*?default: go-cheapest/);
-  expect(workflow).toMatch(/model-policy:[\s\S]*?default: go-cheapest/);
+  expect(action).toMatch(/model-policy:[\s\S]*?default: free-first/);
+  expect(workflow).toMatch(/model-policy:[\s\S]*?default: free-first/);
 });
 
-test("Go is required before automatic or explicit model selection", async () => {
+test("Go entitlement is required only by the deferred Go resolver", async () => {
   const unused = async () => {
     throw new Error("must not fetch without a key");
   };
@@ -185,9 +185,9 @@ test("shared review failures are not hidden and scope precedes model execution",
   ).text();
   expect(workflow).not.toContain("continue-on-error: true");
   for (const body of [workflow, composite, patch]) {
-    expect(body).toMatch(/model-policy:[\s\S]*?default: go-cheapest/);
+    expect(body).toMatch(/model-policy:[\s\S]*?default: free-first/);
   }
-  expect(picker).toContain('|| "go-cheapest"');
+  expect(picker).toContain('|| "free-first"');
   expect(workflow.indexOf("name: Check review scope")).toBeLessThan(
     workflow.indexOf("name: Check out the base branch"),
   );
