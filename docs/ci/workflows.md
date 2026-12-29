@@ -73,6 +73,24 @@ free models; the variant follows the diff size and is clamped to what the
 model supports. Override with the `model`/`variant` inputs, e.g.
 `model: ${{ vars.OPENCODE_MODEL }}`.
 
+Callers can opt into `model-policy: go-cheapest`. This requires a valid key
+covered by Go and selects a tool-capable chat model with a positive included
+Go allowance, no training, and no restricted or Global-only region requirement.
+It ranks current Go prices by the sum of one million cold input tokens and one
+million output tokens. Unknown, negative, or non-finite prices are rejected.
+The current lowest score is `opencode-go/hy4-flash`; it is not hard-coded.
+
+This policy never falls back to free training promotions or ordinary Console
+paid models. It does not enable balance overage or change workspace privacy.
+Missing Go access or an eligible model fails closed. Explicit `model` overrides
+still win. The default remains `free`, so other callers do not opt into paid Go.
+
+Big Pickle is currently free for a limited time, not permanently free, and its
+free-period data may be used to improve the model. The default free policy
+ranks releases newest first and caps the candidate output at ten; an older
+free model can therefore be omitted. See the current
+[Console model terms](https://opencode.ai/docs/console/models/).
+
 The review job gets the model key but read-only permissions, the post job
 gets write permissions but no model key, and only the opt-in patch job
 pushes. `ai-review.yml`'s old `patch` input is deprecated: it only writes a

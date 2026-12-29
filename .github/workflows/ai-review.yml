@@ -24,6 +24,10 @@ on:
         description: Override the automatic model pick
         type: string
         default: ""
+      model-policy:
+        description: Automatic selection policy; free or go-cheapest (paid Go is opt-in)
+        type: string
+        default: free
       variant:
         description: Override the automatic reasoning variant
         type: string
@@ -164,6 +168,7 @@ jobs:
         with:
           pr-number: ${{ steps.gate.outputs.pr }}
           model: ${{ inputs.model }}
+          model-policy: ${{ inputs.model-policy }}
           variant: ${{ inputs.variant }}
           prompt-extra: ${{ inputs.prompt-extra }}
           github-token: ${{ github.token }}

@@ -1,18 +1,20 @@
+import { formatPicks } from "../scripts/model-output";
+import {
+  goSubscriptionActive,
+  goSubscriptionActiveOrWarn,
+  selectGoModel,
+  type GoModel,
+} from "../scripts/go-models";
 import { expect, spyOn, test } from "bun:test";
 
 import {
   freeCandidates,
-  formatPicks,
-  goSubscriptionActive,
-  goSubscriptionActiveOrWarn,
   pickModel,
   selectFreeModel,
   selectFreeModels,
-  selectGoModel,
   selectVariant,
   type Catalog,
   type CatalogModel,
-  type GoModel,
 } from "../scripts/pick-free-model";
 
 function model(over: Partial<CatalogModel> = {}): CatalogModel {
@@ -21,7 +23,7 @@ function model(over: Partial<CatalogModel> = {}): CatalogModel {
 
 function catalog(
   models: Record<string, CatalogModel>,
-  providerID = "opencode"
+  providerID = "opencode",
 ): Catalog {
   return { [providerID]: { models } };
 }
@@ -32,8 +34,8 @@ test("the newest active free tool model wins", () => {
       catalog({
         "older-free": model({ release_date: "2026-01-01" }),
         "newer-free": model({ release_date: "2026-06-01" }),
-      })
-    )
+      }),
+    ),
   ).toBe("opencode/newer-free");
 });
 
@@ -43,8 +45,8 @@ test("active beats a newer beta", () => {
       catalog({
         active: model({ release_date: "2026-01-01" }),
         beta: model({ release_date: "2026-06-01", status: "beta" }),
-      })
-    )
+      }),
+    ),
   ).toBe("opencode/active");
 });
 
@@ -54,16 +56,18 @@ test("opencode-go wins a tie over opencode", () => {
     selectFreeModel({
       "opencode-go": { models: { same: entry } },
       opencode: { models: { same: entry } },
-    })
+    }),
   ).toBe("opencode-go/same");
 });
 
 test("opencode-go wins even when an opencode model is newer", () => {
   expect(
     selectFreeModel({
-      "opencode-go": { models: { older: model({ release_date: "2026-01-01" }) } },
+      "opencode-go": {
+        models: { older: model({ release_date: "2026-01-01" }) },
+      },
       opencode: { models: { newer: model({ release_date: "2026-06-01" }) } },
-    })
+    }),
   ).toBe("opencode-go/older");
 });
 
@@ -89,8 +93,8 @@ test("paid, unpriced, alpha, deprecated and non-tool models never qualify", () =
         deprecated: model({ status: "deprecated" }),
         "no-tools": model({ tool_call: false }),
         "unknown-tools": model({ tool_call: undefined }),
-      })
-    )
+      }),
+    ),
   ).toBeNull();
 });
 
@@ -100,19 +104,19 @@ test("other providers are ignored", () => {
 
 test("an SDK-style cost tier list is read", () => {
   expect(
-    selectFreeModel(catalog({ tiered: model({ cost: [{ input: 0 }] }) }))
+    selectFreeModel(catalog({ tiered: model({ cost: [{ input: 0 }] }) })),
   ).toBe("opencode/tiered");
 });
 
 test("the model id field wins over the catalog key", () => {
   expect(selectFreeModel(catalog({ key: model({ id: "canonical-id" }) }))).toBe(
-    "opencode/canonical-id"
+    "opencode/canonical-id",
   );
 });
 
 test("OPENCODE_MODEL overrides the automatic pick", () => {
   expect(pickModel(catalog({ free: model() }), "custom/model")).toBe(
-    "custom/model"
+    "custom/model",
   );
 });
 
@@ -136,7 +140,7 @@ test("the candidate list is ordered opencode-go first, newest first, paid exclud
           "go-new": model({ release_date: "2026-03-01" }),
         },
       },
-    })
+    }),
   ).toEqual([
     "opencode-go/go-new",
     "opencode-go/go-old",
@@ -154,7 +158,7 @@ test("active candidates come before beta ones", () => {
           active: model({ release_date: "2026-01-01" }),
         },
       },
-    })
+    }),
   ).toEqual(["opencode-go/active", "opencode-go/beta"]);
 });
 
@@ -164,8 +168,8 @@ test("duplicate references are listed once", () => {
       catalog({
         key: model({ id: "same", release_date: "2026-06-01" }),
         same: model({ release_date: "2026-01-01" }),
-      })
-    )
+      }),
+    ),
   ).toEqual(["opencode/same"]);
 });
 
@@ -177,7 +181,10 @@ test("every candidate gets the variant from its own effort ladder", () => {
           wide: model({
             release_date: "2026-06-01",
             reasoning_options: [
-              { type: "effort", values: ["none", "low", "medium", "high", "xhigh"] },
+              {
+                type: "effort",
+                values: ["none", "low", "medium", "high", "xhigh"],
+              },
             ],
           }),
           narrow: model({
@@ -186,10 +193,10 @@ test("every candidate gets the variant from its own effort ladder", () => {
           }),
           plain: model({ release_date: "2025-01-01" }),
         },
-        "opencode-go"
+        "opencode-go",
       ),
-      1000
-    )
+      1000,
+    ),
   ).toEqual([
     { ref: "opencode-go/wide", variant: "high" },
     { ref: "opencode-go/narrow", variant: "low" },
@@ -202,15 +209,15 @@ test("the pick output keeps model/variant first and escapes the candidate list",
     formatPicks([
       { ref: "opencode-go/a", variant: "medium" },
       { ref: "opencode/b" },
-    ])
+    ]),
   ).toBe(
-    "model=opencode-go/a\nvariant=medium\ncandidates=opencode-go/a#medium%0Aopencode/b\n"
+    "model=opencode-go/a\nvariant=medium\ncandidates=opencode-go/a#medium%0Aopencode/b\n",
   );
 });
 
 test("the candidate list is capped at ten", () => {
   const out = formatPicks(
-    Array.from({ length: 15 }, (_, index) => ({ ref: `opencode/m${index}` }))
+    Array.from({ length: 15 }, (_, index) => ({ ref: `opencode/m${index}` })),
   );
   const list = out.split("candidates=")[1]?.trim().split("%0A") ?? [];
   expect(list).toHaveLength(10);
@@ -271,8 +278,8 @@ test("a Go pick prefers zero retention and the larger included allowance", () =>
           },
         }),
       ],
-      "high"
-    )
+      "high",
+    ),
   ).toBe("opencode-go/large-allowance");
 });
 
@@ -316,14 +323,14 @@ test("training, region-limited, Global-only, and toolless Go models never qualif
           },
         }),
       ],
-      "high"
-    )
+      "high",
+    ),
   ).toBeNull();
 });
 
 test("a Go usage probe treats an active subscription and a missing one differently", async () => {
   const active = await goSubscriptionActive("key", async () =>
-    Response.json({ usage: {} })
+    Response.json({ usage: {} }),
   );
   expect(active).toBe(true);
 
@@ -334,32 +341,37 @@ test("a Go usage probe treats an active subscription and a missing one different
         JSON.stringify({
           error: { message: "OpenCode Go subscription required." },
         }),
-        { status: 403 }
-      )
+        { status: 403 },
+      ),
   );
   expect(missing).toBe(false);
 });
 
 test("a Go usage probe fails closed on an unauthorized key", async () => {
   await expect(
-    goSubscriptionActive("key", async () => new Response("{}", { status: 401 }))
+    goSubscriptionActive(
+      "key",
+      async () => new Response("{}", { status: 401 }),
+    ),
   ).rejects.toThrow("HTTP 401");
 });
 
 test("a failed Go probe warns and falls back to the free catalog", async () => {
   const messages: string[] = [];
-  const spy = spyOn(console, "error").mockImplementation((...args: unknown[]) => {
-    messages.push(args.map(String).join(" "));
-  });
+  const spy = spyOn(console, "error").mockImplementation(
+    (...args: unknown[]) => {
+      messages.push(args.map(String).join(" "));
+    },
+  );
   try {
     expect(
       await goSubscriptionActiveOrWarn(
         "key",
-        async () => new Response("{}", { status: 500 })
-      )
+        async () => new Response("{}", { status: 500 }),
+      ),
     ).toBe(false);
     expect(
-      await goSubscriptionActiveOrWarn("key", async () => Response.json({}))
+      await goSubscriptionActiveOrWarn("key", async () => Response.json({})),
     ).toBe(true);
   } finally {
     spy.mockRestore();
@@ -371,8 +383,8 @@ test("a 403 without the Go subscription message still reports its status", async
   await expect(
     goSubscriptionActive(
       "key",
-      async () => new Response("forbidden", { status: 403 })
-    )
+      async () => new Response("forbidden", { status: 403 }),
+    ),
   ).rejects.toThrow("HTTP 403");
 });
 
@@ -389,6 +401,6 @@ test("a paid Go model is never picked, only a zero-price one", () => {
     selectGoModel([
       base,
       { ...base, id: "free", cost: { text: { input: { price: 0 } } } },
-    ])
+    ]),
   ).toBe("opencode-go/free");
 });

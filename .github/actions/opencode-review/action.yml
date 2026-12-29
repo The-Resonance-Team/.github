@@ -31,6 +31,9 @@ inputs:
   model:
     description: Override the automatic model pick (OPENCODE_MODEL)
     default: ""
+  model-policy:
+    description: Automatic selection policy; free or go-cheapest (paid Go is opt-in)
+    default: free
   variant:
     description: Override the automatic reasoning variant (OPENCODE_VARIANT)
     default: ""
@@ -166,6 +169,7 @@ runs:
       env:
         ACTION_PATH: ${{ github.action_path }}
         MODEL_OVERRIDE: ${{ inputs.model }}
+        MODEL_POLICY: ${{ inputs.model-policy }}
         VARIANT_OVERRIDE: ${{ inputs.variant }}
         DIFF_LINES: ${{ steps.size.outputs.diff-lines }}
       run: |
@@ -177,6 +181,7 @@ runs:
           err_file="$RUNNER_TEMP/pick.err"
           if picked="$(OPENCODE_API_KEY="$key" \
               OPENCODE_MODEL="$MODEL_OVERRIDE" \
+              OPENCODE_MODEL_POLICY="$MODEL_POLICY" \
               OPENCODE_VARIANT="$VARIANT_OVERRIDE" \
               OPENCODE_DIFF_LINES="$DIFF_LINES" \
               bun "$ACTION_PATH/../../scripts/pick-free-model.ts" 2>"$err_file")"; then
