@@ -104,7 +104,13 @@ follows diff size and is clamped to the selected model's capabilities.
 Review failures are not hidden by `continue-on-error`. Review and patch jobs
 default to a 45-minute timeout; callers can override it. Each model attempt also
 has an idle (150-second) and total (15-minute) deadline, and unknown runtime
-failures do not authorize paid fallback. Logs show bounded attempt metadata (outcome, reason label, exit code/signal, byte counts and elapsed seconds), not request content or keys.
+failures do not authorize paid fallback. If a deadline interrupts progress, the
+runner discards that output and tries the next free route, subject to the same
+working-tree and Go limits. A zero exit still requires a complete review marker,
+summary and findings array. Malformed reports can retry free routes but never
+justify Go access. Workflow-file findings need a maintainer to apply the fix;
+the patch job leaves the entire patch for manual application if it touches
+`.github/workflows/`, with a warning in the job summary. Logs show bounded attempt metadata (outcome, reason label, exit code/signal, byte counts and elapsed seconds), not request content or keys.
 
 The small-change filter runs before checkout, key retrieval, and model use. It
 skips automatic review only when the current PR diff has 1–10 added plus deleted

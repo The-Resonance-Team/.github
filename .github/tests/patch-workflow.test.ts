@@ -1,0 +1,47 @@
+import { expect, test } from "bun:test";
+import {
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+  mkdirSync,
+  readFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import action from "../actions/opencode-review/action.yml";
+
+const commit = action.runs.steps.find(
+  (s) => s.name === "Commit and push patch",
+);
+
+test("a patch touching a workflow is left for a maintainer without pushing a subset", () => {
+  const dir = mkdtempSync(join(tmpdir(), "review-patch-"));
+  try {
+    const git = (...args: string[]) => {
+      const result = Bun.spawnSync({ cmd: ["git", ...args], cwd: dir });
+      expect(result.exitCode).toBe(0);
+      return result.stdout.toString();
+    };
+    git("init", "-q");
+    mkdirSync(join(dir, ".github/workflows"), { recursive: true });
+    writeFileSync(join(dir, ".github/workflows/ci.yml"), "name: changed\n");
+    writeFileSync(join(dir, "app.txt"), "companion change");
+    const result = Bun.spawnSync({
+      cmd: ["bash", "-c", commit.run],
+      cwd: dir,
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_STEP_SUMMARY: join(dir, ".git/summary"),
+      },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString()).toContain("::warning::");
+    expect(readFileSync(join(dir, ".git/summary"), "utf8")).toContain(
+      "maintainer",
+    );
+    expect(git("rev-list", "--all")).toBe("");
+    expect(git("status", "--porcelain")).toContain("app.txt");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

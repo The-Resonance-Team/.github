@@ -143,3 +143,22 @@ test("fallback bullets carry location, severity and a collapsed body", () => {
   expect(section).toContain("### Findings that could not be posted inline");
   expect(section).toContain("- **critical** `src/b.ts:9` - a b");
 });
+
+test("the runner rejects progress or truncated findings instead of reporting zero", () => {
+  const start = "<!-- opencode-report -->\nChecked.\n<!-- opencode-findings:start -->\n";
+  const end = "\n<!-- opencode-findings:end -->";
+  for (const incomplete of [
+    "private progress",
+    start + "[",
+    start + "[" + end,
+    start + "{}" + end,
+    start + "[{}]" + end,
+    start + "[]" + end + "\n<!-- opencode-report -->\nnew partial report",
+  ]) {
+    expect(() => parseReport(incomplete, true)).toThrow("Incomplete review report");
+  }
+  expect(parseReport("progress\n" + start + "```json\n[]\n```" + end, true)).toEqual({
+    summary: "Checked.",
+    findings: [],
+  });
+});

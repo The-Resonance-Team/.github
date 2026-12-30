@@ -34,7 +34,7 @@ class ProcessTests(unittest.TestCase):
             )
             return outcome, time.monotonic() - started
 
-    def run_script_with_meta(self, source, idle=0.35):
+    def run_script_with_meta(self, source, idle=0.35, maximum=2):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             meta = {}
@@ -44,7 +44,7 @@ class ProcessTests(unittest.TestCase):
                 root / "out",
                 root / "err",
                 idle_seconds=idle,
-                max_seconds=2,
+                max_seconds=maximum,
                 meta=meta,
             )
             return outcome, meta
@@ -55,7 +55,9 @@ class ProcessTests(unittest.TestCase):
     def test_actual_rate_limit_retry_cannot_hold_the_runner(self):
         source = (
             "import sys,time; "
-            "print(" + repr(RETRY + "(attempt 2): Rate limit exceeded. Please try again later.") + ", file=sys.stderr, flush=True); "
+            "print("
+            + repr(RETRY + "(attempt 2): Rate limit exceeded. Please try again later.")
+            + ", file=sys.stderr, flush=True); "
             "time.sleep(60)"
         )
         outcome, seconds = self.run_script(source)
@@ -65,7 +67,10 @@ class ProcessTests(unittest.TestCase):
     def test_free_usage_limit_error_is_provider_unavailable(self):
         source = (
             "import sys; print("
-            + repr(ERROR + "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.")
+            + repr(
+                ERROR
+                + "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models."
+            )
             + ", file=sys.stderr)"
         )
         outcome, meta = self.run_script_with_meta(source)
@@ -102,7 +107,7 @@ class ProcessTests(unittest.TestCase):
             "print('usage limit quota overloaded rate limit', file=sys.stderr); "
             "print('Rate limit exceeded', flush=True)"
         )
-        outcome, meta = self.run_script_with_meta(source)
+        outcome, _ = self.run_script_with_meta(source)
         self.assertEqual(outcome, "success")
 
     def test_plain_error_text_is_not_a_provider_failure(self):
@@ -122,13 +127,34 @@ class ProcessTests(unittest.TestCase):
     def test_partial_work_is_not_a_completed_review(self):
         source = (
             "import sys,time; print('started review',flush=True); "
-            "print(" + repr(RETRY + "(attempt 2): Rate limit exceeded") + ", file=sys.stderr, flush=True); "
+            "print("
+            + repr(RETRY + "(attempt 2): Rate limit exceeded")
+            + ", file=sys.stderr, flush=True); "
             "time.sleep(60)"
         )
         outcome, meta = self.run_script_with_meta(source)
         self.assertEqual(outcome, "partial")
         self.assertEqual(meta["reason"], "partial-output:rate_limit")
         self.assertGreater(meta["stdout_bytes"], 0)
+
+    def test_vibehost_414_deadline_discards_progress_and_returns_partial(self):
+        source = "import time; print('private progress', flush=True); time.sleep(60)"
+        for idle, maximum, reason in [
+            (0.4, 3, "idle-timeout"),
+            (3, 0.4, "max-timeout"),
+        ]:
+            with self.subTest(reason=reason):
+                outcome, meta = self.run_script_with_meta(source, idle, maximum)
+                self.assertEqual(outcome, "partial")
+                self.assertEqual(meta["reason"], "partial-output:" + reason)
+                self.assertIsNone(meta["exit_code"])
+                self.assertNotIn("private progress", repr(meta))
+
+    def test_unknown_nonzero_exit_with_progress_is_still_fatal(self):
+        outcome, meta = self.run_script_with_meta(
+            "print('progress'); raise SystemExit(7)"
+        )
+        self.assertEqual((outcome, meta["exit_code"]), ("fatal", 7))
 
     def test_ostia_127_country_notice_is_model_unavailability(self):
         message = "This model is not available in your country"
@@ -200,7 +226,9 @@ class ProcessTests(unittest.TestCase):
                 "import subprocess,sys,time,pathlib; "
                 "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']); "
                 f"pathlib.Path({str(pidfile)!r}).write_text(str(child.pid)); "
-                "print(" + repr(RETRY + "(attempt 2): Rate limit exceeded") + ", file=sys.stderr, flush=True); "
+                "print("
+                + repr(RETRY + "(attempt 2): Rate limit exceeded")
+                + ", file=sys.stderr, flush=True); "
                 "time.sleep(60)"
             )
             result = attempt.run_attempt(
@@ -215,6 +243,9 @@ class ProcessTests(unittest.TestCase):
             import subprocess
 
             status = subprocess.run(
-                ["ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True
+                ["ps", "-p", str(pid), "-o", "stat="],
+                check=False,
+                capture_output=True,
+                text=True,
             ).stdout.strip()
             self.assertTrue(not status or status.startswith("Z"), status)
