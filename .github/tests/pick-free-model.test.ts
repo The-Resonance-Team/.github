@@ -80,7 +80,10 @@ test("variant follows the diff-size ladder and clamps to the model", () => {
   expect(selectVariant(ladder, 5000)).toBe("xhigh");
   expect(selectVariant(["low", "high"], 5000)).toBe("high");
   expect(selectVariant(undefined, 5000)).toBeUndefined();
-  expect(selectVariant(ladder, 5000, "max")).toBe("max");
+  expect(selectVariant(ladder, 5000, "medium")).toBe("medium");
+  expect(selectVariant(ladder, 5000, "max")).toBe("xhigh");
+  expect(selectVariant(undefined, 5000, "max")).toBeUndefined();
+  expect(selectVariant(["low"], 5000, "max")).toBe("low");
 });
 
 test("paid, unpriced, alpha, deprecated and non-tool models never qualify", () => {
