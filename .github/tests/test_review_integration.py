@@ -10,19 +10,23 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/review_runner.py"
 FIXTURE = """#!/usr/bin/env python3
-import json,os,pathlib,sys,time
+import json,os,pathlib,subprocess,sys,time
 name=pathlib.Path(sys.argv[0]).name
 trace=pathlib.Path(os.environ['TRACE'])
 if name=='opencode':
  ref=sys.argv[sys.argv.index('--model')+1]
  with trace.open('a') as out:out.write(json.dumps(['attempt',ref])+'\\n')
  case=os.environ['CASE']
- if case=='free-success' or (case in ('timeout-next-free','clean-timeout','dirty-timeout','malformed-next-free','next-free','next-free-limit','partial-next-free','region') and ref=='opencode/big-pickle') or ref.startswith('opencode-go/'):
+ if case=='free-success' or (case in ('timeout-next-free','clean-timeout','dirty-timeout','committed-timeout','malformed-next-free','next-free','next-free-limit','partial-next-free','region') and ref=='opencode/big-pickle') or ref.startswith('opencode-go/'):
   print('review report',flush=True)
  elif case.startswith('malformed'):
   print('private partial output',flush=True)
- elif case in ('timeout-next-free','clean-timeout','dirty-timeout'):
+ elif case in ('timeout-next-free','clean-timeout','dirty-timeout','committed-timeout'):
   if case=='dirty-timeout':pathlib.Path('partial-edit.txt').write_text('edited')
+  if case=='committed-timeout':
+   pathlib.Path('partial-edit.txt').write_text('edited')
+   subprocess.run(['git','add','partial-edit.txt'],check=True)
+   subprocess.run(['git','commit','-qm','unexpected commit'],check=True)
   print('private partial output',flush=True)
   time.sleep(60)
  elif case=='region' and ref=='opencode/first':
@@ -75,12 +79,23 @@ class WorkflowTests(unittest.TestCase):
             command = [sys.executable, "-B", str(SCRIPT)]
             checkout = root / "checkout"
             checkout.mkdir()
-            if case in ("timeout-next-free", "clean-timeout", "dirty-timeout"):
+            if case in (
+                "timeout-next-free",
+                "clean-timeout",
+                "dirty-timeout",
+                "committed-timeout",
+            ):
                 # Real supervisor and child, with a short deadline for the test.
                 env["MODE"] = "review" if case == "timeout-next-free" else "patch"
                 env["FALLBACK"] = "none"
                 if env["MODE"] == "patch":
-                    subprocess.run(["git", "init", "-q"], cwd=checkout, check=True)
+                    for args in (
+                        ["init", "-q"],
+                        ["config", "user.name", "Test"],
+                        ["config", "user.email", "test@example.com"],
+                        ["commit", "-qm", "base", "--allow-empty"],
+                    ):
+                        subprocess.run(["git", *args], cwd=checkout, check=True)
                 command = [
                     sys.executable,
                     "-B",
@@ -113,7 +128,7 @@ class WorkflowTests(unittest.TestCase):
                 and process.returncode == 0
             ):
                 self.assertEqual((root / "report.md").read_text(), "review report\n")
-            if case in ("dirty-timeout", "malformed-all"):
+            if case in ("dirty-timeout", "committed-timeout", "malformed-all"):
                 self.assertFalse((root / "report.md").exists())
             return process.returncode, trace, (root / "output").read_text(), logs
 
@@ -215,9 +230,17 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("working-tree-modified", logs)
         self.assertEqual(output, "")
 
+    def test_timed_out_patch_with_a_clean_but_moved_head_never_retries(self):
+        code, trace, output, logs = self.run_case("committed-timeout")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(trace, [["attempt", "opencode/first"]])
+        self.assertIn("working-tree-modified", logs)
+        self.assertEqual(output, "")
+
     def test_timed_out_clean_patch_can_retry_the_next_free_model(self):
         code, trace, output, logs = self.run_case("clean-timeout")
         self.assertEqual(code, 0, logs)
+        self.assertRegex(output, r"base-sha=[0-9a-f]{40}\n")
         self.assertEqual(
             trace, [["attempt", "opencode/first"], ["attempt", "opencode/big-pickle"]]
         )

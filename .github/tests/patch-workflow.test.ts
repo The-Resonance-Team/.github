@@ -23,6 +23,17 @@ test("a patch touching a workflow is left for a maintainer without pushing a sub
       return result.stdout.toString();
     };
     git("init", "-q");
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-qm",
+      "base",
+      "--allow-empty",
+    );
+    const base = git("rev-parse", "HEAD").trim();
     mkdirSync(join(dir, ".github/workflows"), { recursive: true });
     writeFileSync(join(dir, ".github/workflows/ci.yml"), "name: changed\n");
     writeFileSync(join(dir, "app.txt"), "companion change");
@@ -32,6 +43,7 @@ test("a patch touching a workflow is left for a maintainer without pushing a sub
       env: {
         PATH: process.env.PATH,
         GITHUB_STEP_SUMMARY: join(dir, ".git/summary"),
+        REVIEW_BASE_SHA: base,
       },
     });
     expect(result.exitCode).toBe(0);
@@ -39,7 +51,7 @@ test("a patch touching a workflow is left for a maintainer without pushing a sub
     expect(readFileSync(join(dir, ".git/summary"), "utf8")).toContain(
       "maintainer",
     );
-    expect(git("rev-list", "--all")).toBe("");
+    expect(git("rev-parse", "HEAD").trim()).toBe(base);
     expect(git("status", "--porcelain")).toContain("app.txt");
   } finally {
     rmSync(dir, { recursive: true, force: true });

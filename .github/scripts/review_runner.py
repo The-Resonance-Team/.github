@@ -55,6 +55,16 @@ def route(candidates, keys, attempt, go_pick):
     raise RuntimeError("No available ordinary free model or eligible Go fallback")
 
 
+def checkout_head():
+    return subprocess.run(
+        ["git", "rev-parse", "--verify", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+    ).stdout.strip()
+
+
 def main():
     scripts = Path(__file__).resolve().parent
     temp = Path(os.environ["RUNNER_TEMP"])
@@ -79,6 +89,8 @@ def main():
     report = temp / "report.md"
     home = os.environ["HOME_ISOLATED"]
 
+    patch = os.getenv("MODE") == "patch"
+    base = checkout_head() if patch else None
     count = "0"
 
     def attempt(ref, key):
@@ -105,7 +117,6 @@ def main():
         ]
         meta = {}
         outcome = run_attempt(args, env, out, err, meta=meta)
-        patch = os.getenv("MODE") == "patch"
         if outcome == "success" and not patch:
             # Validate this attempt before promoting its output to report.md.
             result = subprocess.run(
@@ -131,7 +142,7 @@ def main():
                 check=True,
                 timeout=10,
             )
-            if status.stdout.strip():
+            if status.stdout.strip() or checkout_head() != base:
                 outcome = (
                     "fatal"  # Do not repeat a patch after partial working-tree edits.
                 )
@@ -174,6 +185,8 @@ def main():
     ref, _ = route(candidates, keys, attempt, go_pick)
     model, _, variant = ref.partition("#")
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as stream:
+        if patch:
+            stream.write(f"base-sha={base}\n")
         stream.write(
             f"report={report}\nfindings={count}\nmodel={model}\nvariant={variant}\n"
         )

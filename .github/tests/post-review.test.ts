@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import {
   coverageLine,
@@ -161,4 +164,21 @@ test("the runner rejects progress or truncated findings instead of reporting zer
     summary: "Checked.",
     findings: [],
   });
+});
+
+
+test("posting rejects a truncated artifact before looking up the PR", () => {
+  const dir = mkdtempSync(join(tmpdir(), "review-post-"));
+  try {
+    const report = join(dir, "report.md");
+    writeFileSync(report, "<!-- opencode-report -->\nProgress only.");
+    const result = Bun.spawnSync({
+      cmd: [process.execPath, join(import.meta.dir, "../scripts/post-review.ts"), "--report", report],
+      env: { PATH: process.env.PATH },
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr.toString()).toContain("Incomplete review report");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
