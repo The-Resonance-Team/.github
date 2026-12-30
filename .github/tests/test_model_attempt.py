@@ -134,6 +134,7 @@ class ProcessTests(unittest.TestCase):
         message = "This model is not available in your country"
         for notice, expected in [
             (ERROR + message, ("unavailable", "region")),
+            (ERROR + message + " \t", ("unavailable", "region")),
             (message, ("fatal", "unclassified-failure")),
             (ERROR + "Tool failed: " + message, ("fatal", "unclassified-failure")),
             (ERROR + message + " configuration", ("fatal", "unclassified-failure")),
