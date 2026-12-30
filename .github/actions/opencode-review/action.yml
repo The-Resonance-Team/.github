@@ -304,6 +304,7 @@ runs:
         GH_TOKEN: ${{ inputs.github-token }}
       run: |
         set -uo pipefail
+        echo "REVIEW_BASE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
         python3 -B "$ACTION_PATH/../../scripts/review_runner.py"
 
     - name: Commit and push patch
@@ -315,7 +316,11 @@ runs:
       run: |
         set -euo pipefail
         # The job token cannot push workflows. Keep a mixed patch atomic.
-        workflows=$(git status --porcelain --untracked-files=all -- .github/workflows/)
+        workflows="$(git status --porcelain --untracked-files=all -- .github/workflows/)"
+        base="${REVIEW_BASE_SHA:-}"
+        if [ -n "$base" ]; then
+          workflows+="$(git diff --name-only "$base" -- .github/workflows/)"
+        fi
         if [ -n "$workflows" ]; then
           echo "::warning::Patch needs workflow edits; a maintainer must apply the findings. No changes pushed."
           echo "Patch needs a maintainer: workflow edits detected. No changes pushed." >> "$GITHUB_STEP_SUMMARY"

@@ -109,8 +109,9 @@ runner discards that output and tries the next free route, subject to the same
 working-tree and Go limits. A zero exit still requires a complete review marker,
 summary and findings array. Malformed reports can retry free routes but never
 justify Go access. Workflow-file findings need a maintainer to apply the fix;
-the patch job leaves the entire patch for manual application if it touches
-`.github/workflows/`, with a warning in the job summary. Logs show bounded attempt metadata (outcome, reason label, exit code/signal, byte counts and elapsed seconds), not request content or keys.
+if a patch touches `.github/workflows/`, the patch job pushes no changes and
+warns in the job summary, so a maintainer must apply the findings manually.
+Logs show bounded attempt metadata (outcome, reason label, exit code/signal, byte counts and elapsed seconds), not request content or keys.
 
 The small-change filter runs before checkout, key retrieval, and model use. It
 skips automatic review only when the current PR diff has 1–10 added plus deleted

@@ -378,7 +378,7 @@ async function main(): Promise<void> {
     }
     return;
   }
-  const report = parseReport(markdown);
+  const report = parseReport(markdown, true);
 
   const repo = process.env.GITHUB_REPOSITORY;
   const pr = process.env.PR;
