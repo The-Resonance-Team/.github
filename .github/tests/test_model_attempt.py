@@ -130,6 +130,20 @@ class ProcessTests(unittest.TestCase):
         self.assertEqual(meta["reason"], "partial-output:rate_limit")
         self.assertGreater(meta["stdout_bytes"], 0)
 
+    def test_ostia_127_country_notice_is_model_unavailability(self):
+        message = "This model is not available in your country"
+        for notice, expected in [
+            (ERROR + message, ("unavailable", "region")),
+            (message, ("fatal", "unclassified-failure")),
+            (ERROR + "Tool failed: " + message, ("fatal", "unclassified-failure")),
+            (ERROR + message + " configuration", ("fatal", "unclassified-failure")),
+        ]:
+            with self.subTest(notice=notice):
+                source = f"import sys; print({notice!r}, file=sys.stderr); sys.exit(1)"
+                outcome, meta = self.run_script_with_meta(source)
+                self.assertEqual((outcome, meta["reason"]), expected)
+                self.assertNotIn(message, repr(meta))
+
     def test_unknown_failure_is_fatal(self):
         self.assertEqual(
             self.run_script("raise ValueError('bad configuration')")[0], "fatal"

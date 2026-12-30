@@ -36,7 +36,10 @@ def classify_message(message):
 def unavailable_reason(notice):
     for line in notice.splitlines():
         if line.startswith(ERROR_PREFIX):
-            reason = classify_message(line[len(ERROR_PREFIX) :])
+            message = line[len(ERROR_PREFIX) :]
+            if message == "This model is not available in your country":
+                return "region"
+            reason = classify_message(message)
             if reason:
                 return reason
         elif line.startswith(RETRY_PREFIX):
