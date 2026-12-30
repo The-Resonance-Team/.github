@@ -135,6 +135,7 @@ class ProcessTests(unittest.TestCase):
         for notice, expected in [
             (ERROR + message, ("unavailable", "region")),
             (ERROR + message + " \t", ("unavailable", "region")),
+            (ERROR + message.upper() + ".", ("unavailable", "region")),
             (message, ("fatal", "unclassified-failure")),
             (ERROR + "Tool failed: " + message, ("fatal", "unclassified-failure")),
             (ERROR + message + " configuration", ("fatal", "unclassified-failure")),

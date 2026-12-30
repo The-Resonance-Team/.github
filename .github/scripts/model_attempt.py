@@ -37,7 +37,11 @@ def unavailable_reason(notice):
     for line in notice.splitlines():
         if line.startswith(ERROR_PREFIX):
             message = line[len(ERROR_PREFIX) :]
-            if message.strip() == "This model is not available in your country":
+            if re.fullmatch(
+                r"this model is not available in your country[.!]?",
+                message.strip(),
+                re.IGNORECASE,
+            ):
                 return "region"
             reason = classify_message(message)
             if reason:
