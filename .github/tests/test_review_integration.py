@@ -17,8 +17,11 @@ if name=='opencode':
  ref=sys.argv[sys.argv.index('--model')+1]
  with trace.open('a') as out:out.write(json.dumps(['attempt',ref])+'\\n')
  case=os.environ['CASE']
- if case=='free-success' or (case in ('next-free','next-free-limit','partial-next-free') and ref=='opencode/big-pickle') or ref.startswith('opencode-go/'):
+ if case=='free-success' or (case in ('next-free','next-free-limit','partial-next-free','region') and ref=='opencode/big-pickle') or ref.startswith('opencode-go/'):
   print('review report',flush=True)
+ elif case=='region' and ref=='opencode/first':
+  print('\\x1b[91m\\x1b[1mError: \\x1b[0mThis model is not available in your country',file=sys.stderr)
+  sys.exit(1)
  elif case in ('partial-next-free','partial-no-go') and ref=='opencode/first':
   print('partial review text',flush=True)
   print('\\x1b[93m\\x1b[1m! \\x1b[0mretrying (attempt 2): Rate limit exceeded',file=sys.stderr,flush=True)
@@ -103,6 +106,16 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("reason=usage_limit", logs)
         self.assertIn("exit=0", logs)
         self.assertIn("no request content logged", logs)
+
+    def test_ostia_127_region_denial_tries_next_free_before_go(self):
+        code, trace, output, logs = self.run_case("region")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            trace, [["attempt", "opencode/first"], ["attempt", "opencode/big-pickle"]]
+        )
+        self.assertIn("model=opencode/big-pickle", output)
+        self.assertIn("reason=region", logs)
+        self.assertNotIn("your country", logs)
 
     def test_partial_free_output_continues_to_later_free_route(self):
         code, trace, output, logs = self.run_case("partial-next-free")
