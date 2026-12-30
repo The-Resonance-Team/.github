@@ -49,6 +49,19 @@ class ProcessTests(unittest.TestCase):
             )
             return outcome, meta
 
+    def test_deadline_after_stderr_progress_is_partial(self):
+        source = "import sys,time;print('reading diff',file=sys.stderr,flush=True);time.sleep(60)"
+        for idle, maximum, reason in (
+            (0.35, 2, "idle-timeout"),
+            (2, 0.35, "max-timeout"),
+        ):
+            with self.subTest(reason=reason):
+                outcome, meta = self.run_script_with_meta(source, idle, maximum)
+                self.assertEqual(outcome, "partial")
+                self.assertEqual(meta["reason"], f"partial-output:{reason}")
+                self.assertEqual(meta["stdout_bytes"], 0)
+                self.assertGreater(meta["stderr_bytes"], 0)
+
     def test_successful_response(self):
         self.assertEqual(self.run_script("print('report')")[0], "success")
 
