@@ -48,7 +48,7 @@ function stripFence(text: string): string {
     .trim();
 }
 
-export function parseReport(markdown: string): ParsedReport {
+export function parseReport(markdown: string, strict = false): ParsedReport {
   // The agent prints its running commentary too; only its final answer,
   // delimited by the report marker, is the report.
   const reportAt = markdown.lastIndexOf(REPORT_MARKER);
@@ -56,6 +56,9 @@ export function parseReport(markdown: string): ParsedReport {
     reportAt === -1 ? markdown : markdown.slice(reportAt + REPORT_MARKER.length);
   const start = body.lastIndexOf(FINDINGS_START);
   const end = start === -1 ? -1 : body.indexOf(FINDINGS_END, start);
+  if (strict && (reportAt === -1 || start === -1 || end === -1)) {
+    throw new Error("Incomplete review report");
+  }
   if (start === -1 || end === -1 || end < start) {
     return { summary: body.trim(), findings: [] };
   }
@@ -89,7 +92,11 @@ export function parseReport(markdown: string): ParsedReport {
         ];
       });
     }
+    if (strict && (!summary || !Array.isArray(parsed) || parsed.length !== findings.length)) {
+      throw new Error("Incomplete review report");
+    }
   } catch {
+    if (strict) throw new Error("Incomplete review report");
     findings = [];
   }
   return { summary, findings };
@@ -361,11 +368,17 @@ async function main(): Promise<void> {
     console.error("usage: post-review.ts --report <file> | --count-only <file>");
     process.exit(2);
   }
-  const report = parseReport(await Bun.file(path).text());
+  const markdown = await Bun.file(path).text();
   if (countOnly) {
-    console.log(report.findings.length);
+    try {
+      console.log(parseReport(markdown, true).findings.length);
+    } catch {
+      // A data error is distinct from a missing file or a broken runtime.
+      process.exit(65);
+    }
     return;
   }
+  const report = parseReport(markdown, true);
 
   const repo = process.env.GITHUB_REPOSITORY;
   const pr = process.env.PR;

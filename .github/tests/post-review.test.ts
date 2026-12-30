@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import {
   coverageLine,
@@ -142,4 +145,40 @@ test("fallback bullets carry location, severity and a collapsed body", () => {
   ]);
   expect(section).toContain("### Findings that could not be posted inline");
   expect(section).toContain("- **critical** `src/b.ts:9` - a b");
+});
+
+test("the runner rejects progress or truncated findings instead of reporting zero", () => {
+  const start = "<!-- opencode-report -->\nChecked.\n<!-- opencode-findings:start -->\n";
+  const end = "\n<!-- opencode-findings:end -->";
+  for (const incomplete of [
+    "private progress",
+    start + "[",
+    start + "[" + end,
+    start + "{}" + end,
+    start + "[{}]" + end,
+    start + "[]" + end + "\n<!-- opencode-report -->\nnew partial report",
+  ]) {
+    expect(() => parseReport(incomplete, true)).toThrow("Incomplete review report");
+  }
+  expect(parseReport("progress\n" + start + "```json\n[]\n```" + end, true)).toEqual({
+    summary: "Checked.",
+    findings: [],
+  });
+});
+
+
+test("posting rejects a truncated artifact before looking up the PR", () => {
+  const dir = mkdtempSync(join(tmpdir(), "review-post-"));
+  try {
+    const report = join(dir, "report.md");
+    writeFileSync(report, "<!-- opencode-report -->\nProgress only.");
+    const result = Bun.spawnSync({
+      cmd: [process.execPath, join(import.meta.dir, "../scripts/post-review.ts"), "--report", report],
+      env: { PATH: process.env.PATH },
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr.toString()).toContain("Incomplete review report");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

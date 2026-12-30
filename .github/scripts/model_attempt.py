@@ -124,13 +124,13 @@ def run_attempt(args, env, out, err, idle_seconds=150, max_seconds=900, meta=Non
                     if current[0] == 0:
                         return finish("unavailable", reason, None)
                     return finish("partial", f"partial-output:{reason}", None)
-                if now - last_progress >= idle_seconds:
-                    if current[0] == 0:
-                        return finish("unavailable", "idle-timeout", None)
-                    return finish("fatal", "partial-output", None)
-                if now - start >= max_seconds:
-                    if current[0] == 0:
-                        return finish("unavailable", "max-timeout", None)
-                    return finish("fatal", "partial-output", None)
+                idle = now - last_progress >= idle_seconds
+                if idle or now - start >= max_seconds:
+                    reason = "idle-timeout" if idle else "max-timeout"
+                    # Progress text is never a report. A supervisor deadline is
+                    # distinguishable from a child exiting with an unknown error.
+                    if any(current):
+                        return finish("partial", f"partial-output:{reason}")
+                    return finish("unavailable", reason)
         finally:
             stop_group(process)
