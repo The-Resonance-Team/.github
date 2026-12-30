@@ -44,6 +44,16 @@ def unavailable_reason(notice):
     return None
 
 
+def fatal_reason(notice):
+    for line in notice.splitlines():
+        if line.startswith(ERROR_PREFIX) and re.fullmatch(
+            r"Variant unavailable for [A-Za-z0-9._/-]+: [A-Za-z0-9_-]+",
+            line[len(ERROR_PREFIX) :].strip(),
+        ):
+            return "variant-unavailable"
+    return "unclassified-failure"
+
+
 def stop_group(process):
     with contextlib.suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGTERM)
@@ -102,7 +112,7 @@ def run_attempt(args, env, out, err, idle_seconds=150, max_seconds=900, meta=Non
                         return finish("fatal", "partial-output", code)
                     if code == 0:
                         return finish("fatal", "empty-output", code)
-                    return finish("fatal", "unclassified-failure", code)
+                    return finish("fatal", fatal_reason(notice), code)
                 if reason:
                     if current[0] == 0:
                         return finish("unavailable", reason, None)

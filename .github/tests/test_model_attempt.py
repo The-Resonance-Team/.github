@@ -135,6 +135,18 @@ class ProcessTests(unittest.TestCase):
             self.run_script("raise ValueError('bad configuration')")[0], "fatal"
         )
 
+    def test_pr_410_variant_failure_is_identified_without_authorizing_fallback(self):
+        # Exact 73-byte stderr from the isolated OpenCode 2.7.0 replay.
+        notice = ERROR + "Variant unavailable for opencode/hy4-flash-free: max\n"
+        self.assertEqual(len(notice.encode()), 73)
+        source = (
+            "import sys; sys.stderr.write(" + repr(notice) + "); raise SystemExit(1)"
+        )
+        outcome, meta = self.run_script_with_meta(source)
+        self.assertEqual(outcome, "fatal")
+        self.assertEqual(meta["reason"], "variant-unavailable")
+        self.assertNotIn("hy4-flash-free", repr(meta))
+
     def test_failure_metadata_is_bounded_and_has_no_content(self):
         outcome, meta = self.run_script_with_meta(
             "raise ValueError('private provider detail')"

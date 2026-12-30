@@ -158,7 +158,7 @@ export function variantRank(diffLines: number): number {
 }
 
 /**
- * Pick the reasoning effort: an explicit override wins, otherwise the
+ * Pick the reasoning effort: a supported override wins, otherwise the
  * diff-size rank clamped to the efforts this model actually supports.
  */
 export function selectVariant(
@@ -167,7 +167,7 @@ export function selectVariant(
   override?: string,
 ): string | undefined {
   const explicit = override?.trim();
-  if (explicit) return explicit;
+  if (explicit && efforts?.includes(explicit)) return explicit;
   if (!efforts?.length) return undefined;
   const ladder = [...efforts].sort((a, b) => effortRank(a) - effortRank(b));
   return ladder[Math.min(variantRank(diffLines), ladder.length - 1)];
