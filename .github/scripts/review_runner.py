@@ -134,18 +134,20 @@ def main():
                 count = result.stdout.strip()
                 if not count.isdecimal():
                     raise RuntimeError("Invalid review report count")
-        if outcome != "success" and patch:
-            status = subprocess.run(
-                ["git", "status", "--porcelain"],
-                capture_output=True,
-                text=True,
-                check=True,
-                timeout=10,
-            )
-            if status.stdout.strip() or checkout_head() != base:
-                outcome = (
-                    "fatal"  # Do not repeat a patch after partial working-tree edits.
+        if patch:
+            dirty = False
+            if outcome != "success":
+                status = subprocess.run(
+                    ["git", "status", "--porcelain"],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                    timeout=10,
                 )
+                dirty = bool(status.stdout.strip())
+            # Reject partial retries and successful patches that committed changes.
+            if dirty or checkout_head() != base:
+                outcome = "fatal"
                 meta["outcome"] = outcome
                 meta["reason"] = "working-tree-modified"
         if outcome == "success":

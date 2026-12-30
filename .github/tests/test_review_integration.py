@@ -17,7 +17,12 @@ if name=='opencode':
  ref=sys.argv[sys.argv.index('--model')+1]
  with trace.open('a') as out:out.write(json.dumps(['attempt',ref])+'\\n')
  case=os.environ['CASE']
- if case=='free-success' or (case in ('timeout-next-free','clean-timeout','dirty-timeout','committed-timeout','malformed-next-free','next-free','next-free-limit','partial-next-free','region') and ref=='opencode/big-pickle') or ref.startswith('opencode-go/'):
+ if case=='committed-success':
+  pathlib.Path('partial-edit.txt').write_text('edited')
+  subprocess.run(['git','add','partial-edit.txt'],check=True)
+  subprocess.run(['git','commit','-qm','unexpected commit'],check=True)
+  print('review report',flush=True)
+ elif case=='free-success' or (case in ('timeout-next-free','clean-timeout','dirty-timeout','committed-timeout','malformed-next-free','next-free','next-free-limit','partial-next-free','region') and ref=='opencode/big-pickle') or ref.startswith('opencode-go/'):
   print('review report',flush=True)
  elif case.startswith('malformed'):
   print('private partial output',flush=True)
@@ -84,6 +89,7 @@ class WorkflowTests(unittest.TestCase):
                 "clean-timeout",
                 "dirty-timeout",
                 "committed-timeout",
+                "committed-success",
             ):
                 # Real supervisor and child, with a short deadline for the test.
                 env["MODE"] = "review" if case == "timeout-next-free" else "patch"
@@ -128,7 +134,12 @@ class WorkflowTests(unittest.TestCase):
                 and process.returncode == 0
             ):
                 self.assertEqual((root / "report.md").read_text(), "review report\n")
-            if case in ("dirty-timeout", "committed-timeout", "malformed-all"):
+            if case in (
+                "dirty-timeout",
+                "committed-timeout",
+                "committed-success",
+                "malformed-all",
+            ):
                 self.assertFalse((root / "report.md").exists())
             return process.returncode, trace, (root / "output").read_text(), logs
 
@@ -232,6 +243,13 @@ class WorkflowTests(unittest.TestCase):
 
     def test_timed_out_patch_with_a_clean_but_moved_head_never_retries(self):
         code, trace, output, logs = self.run_case("committed-timeout")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(trace, [["attempt", "opencode/first"]])
+        self.assertIn("working-tree-modified", logs)
+        self.assertEqual(output, "")
+
+    def test_successful_patch_that_commits_changes_is_rejected(self):
+        code, trace, output, logs = self.run_case("committed-success")
         self.assertNotEqual(code, 0)
         self.assertEqual(trace, [["attempt", "opencode/first"]])
         self.assertIn("working-tree-modified", logs)
