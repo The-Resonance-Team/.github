@@ -129,7 +129,7 @@ def run_attempt(args, env, out, err, idle_seconds=150, max_seconds=900, meta=Non
                     reason = "idle-timeout" if idle else "max-timeout"
                     # Progress text is never a report. A supervisor deadline is
                     # distinguishable from a child exiting with an unknown error.
-                    if current[0] > 0:
+                    if any(current):
                         return finish("partial", f"partial-output:{reason}")
                     return finish("unavailable", reason)
         finally:
